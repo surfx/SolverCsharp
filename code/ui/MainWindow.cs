@@ -305,8 +305,8 @@ namespace SolverGemini.code.ui
                     string logFile = System.IO.Path.Combine(dir, $"prova_{timestamp}.log");
                     File.WriteAllText(logFile, _lastResult.Log);
 
-                    double w = Math.Min(TableauRenderer.MaxSurfaceSize, _renderer.MaxX - _renderer.MinX + 200);
-                    double h = Math.Min(TableauRenderer.MaxSurfaceSize, _renderer.MaxY - _renderer.MinY + 200);
+                    double w = Math.Clamp(_renderer.MaxX - _renderer.MinX + 200, 100, TableauRenderer.MaxSurfaceSize);
+                    double h = Math.Clamp(_renderer.MaxY - _renderer.MinY + 200, 100, TableauRenderer.MaxSurfaceSize);
 
                     using (var surface = new ImageSurface(Format.Argb32, (int)w, (int)h))
                     using (var cr = new Context(surface))

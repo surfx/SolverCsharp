@@ -2,6 +2,12 @@
 
 ![](assets/solver.png)
 
+## Exemplo de árvore de Prova
+
+![](assets/arvore_20260703_151329.png)
+
+# Solver
+
 O **SolverGemini** é um demonstrador de teoremas de alto desempenho baseado no sistema de **Tableaux KE**. Ele foi projetado para lidar com árvores de prova massivas através de uma arquitetura de concorrência paralela e otimizações extremas de memória.
 
 ## 🚀 Principais Características
@@ -37,7 +43,7 @@ Para processar arquivos grandes e exportar resultados automaticamente:
 **Parâmetros:**
 1.  `<arquivo_entrada.txt>`: O caminho para o arquivo de texto contendo as premissas lógicas (uma por linha). Suporta conectores padrão (`&, |, ->, <->, !`) e símbolos lógicos (`˄, ˅, →, ↔, ¬`).
 2.  `<pasta_de_saida/>`: O diretório onde o relatório detalhado de prova (`prova_TIMESTAMP.log`) e a imagem da árvore (`arvore_TIMESTAMP.png`) serão salvos.
-3.  `--stop-on-sat` (Opcional): Se ativado, o motor encerra a execução assim que encontrar o primeiro ramo consistente (aberto). Ideal para verificar satisfatibilidade em problemas massivos.
+3.  `--stop-on-sat` (Opcional): Se ativado, o motor encerra a execução assim que encontrar o primeiro ramo consistente (aberto). Ideal para verificar satisfatibilidade em problemas massivos. Obs: o sistema cria threads por ramos, de forma que ele pode terminar a execução da prova para os ramos em threads.
 
 **Exemplo:**
 ```bash

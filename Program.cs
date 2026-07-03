@@ -100,8 +100,8 @@ namespace SolverGemini
                 bool compact = result.TotalBifurcations > 500;
                 renderer.CalculateLayout(result.Root, compact);
 
-                double w = Math.Min(TableauRenderer.MaxSurfaceSize, renderer.MaxX - renderer.MinX + 200);
-                double h = Math.Min(TableauRenderer.MaxSurfaceSize, renderer.MaxY - renderer.MinY + 200);
+                double w = Math.Clamp(renderer.MaxX - renderer.MinX + 200, 100, TableauRenderer.MaxSurfaceSize);
+                double h = Math.Clamp(renderer.MaxY - renderer.MinY + 200, 100, TableauRenderer.MaxSurfaceSize);
 
                 using (var surface = new ImageSurface(Format.Argb32, (int)w, (int)h))
                 using (var cr = new Context(surface))

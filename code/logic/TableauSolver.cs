@@ -96,14 +96,16 @@ namespace SolverGemini.code.logic
             using var internalCts = CancellationTokenSource.CreateLinkedTokenSource(externalCt);
             
             int workerCount = Math.Clamp(Environment.ProcessorCount, 1, 32); 
+            var workers = new Task[workerCount];
 
             for (int i = 0; i < workerCount; i++)
             {
-                _ = Task.Run(() => {
-                    while (!internalCts.Token.IsCancellationRequested) {
+                var token = internalCts.Token;
+                workers[i] = Task.Run(() => {
+                    while (!token.IsCancellationRequested) {
                         if (jobQueue.TryDequeue(out var job)) {
                             try {
-                                ProcessJob(job, jobQueue, ref pendingWork, stopOnSat, internalCts);
+                                ProcessJob(job, jobQueue, ref pendingWork, stopOnSat, internalCts, token);
                             } catch (Exception ex) {
                                 if (!(ex is OperationCanceledException)) Logger.Error("Erro no Worker", ex);
                             } finally {
@@ -114,16 +116,22 @@ namespace SolverGemini.code.logic
                             Thread.Sleep(1);
                         }
                     }
-                }, internalCts.Token);
+                }, token);
             }
 
             try { await completionTcs.Task; } catch (TaskCanceledException) {}
+            
+            internalCts.Cancel(); // Garante que todos os workers parem
+            try { await Task.WhenAll(workers); } catch (OperationCanceledException) { /* Ignora cancelamento esperado dos workers */ }
+            
             _stopwatch.Stop();
+            
+            int finalFormulaCount = RenumberTree(root);
             
             var result = new SolverResult(root) {
                 TimeSpentMs = _stopwatch.ElapsedMilliseconds,
                 PeakMemoryMb = Process.GetCurrentProcess().PeakWorkingSet64 / 1024.0 / 1024.0,
-                TotalFormulas = _formulaCounter - 1,
+                TotalFormulas = finalFormulaCount,
                 TotalBifurcations = _bifurcations,
                 LinearRules = _linearApplied,
                 EliminationRules = _eliminationApplied,
@@ -140,14 +148,73 @@ namespace SolverGemini.code.logic
             return result;
         }
 
-        private void ProcessJob(BranchJob job, ConcurrentQueue<BranchJob> queue, ref int pendingWork, bool stopOnSat, CancellationTokenSource cts)
+        private int RenumberTree(TableauNode root)
+        {
+            var oldToNew = new Dictionary<int, int>();
+            int nextNumber = 1;
+
+            var stack = new Stack<TableauNode>();
+            stack.Push(root);
+            var visitedNodes = new List<TableauNode>();
+
+            // Primeira passada: DFS Pre-order para numerar fórmulas
+            while (stack.Count > 0)
+            {
+                var node = stack.Pop();
+                if (node == null) continue;
+                visitedNodes.Add(node);
+
+                if (node.Formulas != null)
+                {
+                    foreach (var f in node.Formulas)
+                    {
+                        if (f == null) continue;
+                        oldToNew[f.Number] = nextNumber;
+                        f.Number = nextNumber++;
+                    }
+                }
+
+                if (node.RightChild != null) stack.Push(node.RightChild);
+                if (node.LeftChild != null) stack.Push(node.LeftChild);
+            }
+
+            // Segunda passada: atualizar referências
+            foreach (var node in visitedNodes)
+            {
+                if (node.Formulas != null)
+                {
+                    foreach (var f in node.Formulas)
+                    {
+                        if (f == null || f.UsedFormulas == null) continue;
+                        for (int i = 0; i < f.UsedFormulas.Count; i++)
+                        {
+                            if (oldToNew.TryGetValue(f.UsedFormulas[i], out int newNum))
+                                f.UsedFormulas[i] = newNum;
+                        }
+                    }
+                }
+
+                if (node.ClosedBy != null)
+                {
+                    for (int i = 0; i < node.ClosedBy.Count; i++)
+                    {
+                        if (oldToNew.TryGetValue(node.ClosedBy[i], out int newNum))
+                            node.ClosedBy[i] = newNum;
+                    }
+                }
+            }
+
+            return nextNumber - 1;
+        }
+
+        private void ProcessJob(BranchJob job, ConcurrentQueue<BranchJob> queue, ref int pendingWork, bool stopOnSat, CancellationTokenSource cts, CancellationToken token)
         {
             if (job.Depth > _maxReachedDepth) { lock(this) { if (job.Depth > _maxReachedDepth) _maxReachedDepth = job.Depth; } }
             if (job.Depth > 1000) return;
 
             while (job.Agenda.Count > 0)
             {
-                if (cts.Token.IsCancellationRequested) return;
+                if (token.IsCancellationRequested) return;
                 var current = job.Agenda.Dequeue();
 
                 var linear = GetLinear(current.Formula);

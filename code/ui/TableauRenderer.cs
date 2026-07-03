@@ -35,8 +35,10 @@ namespace SolverGemini.code.ui
             while (output.Count > 0) {
                 var n = output.Pop();
                 double textW = 0;
-                if (!_isCompact && n.Formulas.Count > 0)
-                    textW = n.Formulas.Max(f => f.Formula.ToString().Length * 8.5) + 40;
+                if (!_isCompact && n.Formulas != null && n.Formulas.Count > 0)
+                {
+                    textW = n.Formulas.Max(f => (f?.Formula?.ToString()?.Length ?? 0) * 8.5) + 100;
+                }
                 else if (_isCompact) textW = 15;
                 else textW = 120;
 
@@ -114,10 +116,27 @@ namespace SolverGemini.code.ui
             } else {
                 double cy = node.PosY;
                 cr.SetSourceRGB(0, 0, 0);
+                
+                if (node.Formulas == null || node.Formulas.Count == 0) return;
+
+                double maxFWidth = node.Formulas.Max(f => (f?.Formula?.ToString()?.Length ?? 0) * 8.5);
+                
                 foreach (var f in node.Formulas) {
-                    string text = $"{f.Number}: {f.Formula}";
-                    cr.MoveTo(node.PosX - (text.Length * 4), cy + 15);
-                    cr.ShowText(text);
+                    if (f == null || f.Formula == null) continue;
+                    string fText = f.Formula.ToString() ?? "";
+                    string nText = $"{f.Number}:";
+                    
+                    // Fórmula centralizada no nó
+                    double fWidth = fText.Length * 8.5;
+                    cr.MoveTo(node.PosX - (fWidth / 2), cy + 15);
+                    cr.ShowText(fText);
+                    
+                    // Número à esquerda, alinhado em coluna (um embaixo do outro)
+                    double numberColRight = node.PosX - (maxFWidth / 2) - 15;
+                    double nWidth = nText.Length * 8.5;
+                    cr.MoveTo(numberColRight - nWidth, cy + 15);
+                    cr.ShowText(nText);
+                    
                     cy += LineHeight;
                 }
             }
@@ -138,11 +157,11 @@ namespace SolverGemini.code.ui
                     if (node.ClosedBy != null && node.ClosedBy.Count >= 2)
                         label += $" ({node.ClosedBy[0]}, {node.ClosedBy[1]})";
                     
-                    cr.MoveTo(node.PosX - (label.Length * 4), node.PosY + node.Height + 25);
+                    cr.MoveTo(node.PosX - (label.Length * 4.25), node.PosY + node.Height + 25);
                     cr.ShowText(label);
                 } else if (node.LeftChild == null) {
                     cr.SetSourceRGB(0.8, 0, 0);
-                    cr.MoveTo(node.PosX - 25, node.PosY + node.Height + 25);
+                    cr.MoveTo(node.PosX - (8 * 4.25), node.PosY + node.Height + 25);
                     cr.ShowText("[ABERTO]");
                 }
             }
@@ -155,7 +174,9 @@ namespace SolverGemini.code.ui
             var s = new Stack<TableauNode>(); s.Push(node);
             while (s.Count > 0) {
                 var n = s.Pop();
-                if (n.LeftChild != null) { count++; s.Push(n.LeftChild); s.Push(n.RightChild!); }
+                if (n == null) continue;
+                if (n.LeftChild != null) { count++; s.Push(n.LeftChild); }
+                if (n.RightChild != null) { s.Push(n.RightChild); }
             }
             return count;
         }

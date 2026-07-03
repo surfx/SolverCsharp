@@ -29,7 +29,10 @@ namespace SolverGemini.code.logic
         public bool IsClosed { get; set; }
         public List<int>? ClosedBy { get; set; }
 
-        // PROPRIEDADES DE LAYOUT (MOVIMENTADAS PARA CÁ PARA SEGURANÇA MULTI-THREAD)
+        public string? RuleApplied { get; set; }
+        public List<int> SourceFormulaNumbers { get; set; } = new();
+
+        // PROPRIEDADES DE LAYOUT
         public double PosX { get; set; }
         public double PosY { get; set; }
         public double Width { get; set; }

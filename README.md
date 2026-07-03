@@ -4,7 +4,7 @@
 
 ## Exemplo de árvore de Prova
 
-![](assets/arvore_20260703_151329.png)
+![](assets/arvore_20260703_152610.png)
 
 # Solver
 

@@ -150,6 +150,17 @@ namespace SolverGemini.code.ui
                 cr.MoveTo(node.PosX, node.PosY + node.Height);
                 cr.LineTo(node.RightChild.PosX, node.RightChild.PosY);
                 cr.Stroke();
+
+                // Desenhar Rótulo da Regra (PB) na bifurcação
+                if (node.LeftChild.RuleApplied == "PB") {
+                    cr.SetSourceRGB(0.2, 0.2, 0.8); // Azul para regras
+                    string pbLabel = "PB";
+                    if (node.LeftChild.SourceFormulaNumbers.Count > 0)
+                        pbLabel += $" ({string.Join(", ", node.LeftChild.SourceFormulaNumbers)})";
+                    
+                    cr.MoveTo(node.PosX - (pbLabel.Length * 3.5), node.PosY + node.Height + 25);
+                    cr.ShowText(pbLabel);
+                }
             } else {
                 if (node.IsClosed) {
                     cr.SetSourceRGB(0, 0.6, 0);

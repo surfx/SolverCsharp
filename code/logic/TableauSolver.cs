@@ -194,6 +194,15 @@ namespace SolverGemini.code.logic
                     }
                 }
 
+                if (node.SourceFormulaNumbers != null)
+                {
+                    for (int i = 0; i < node.SourceFormulaNumbers.Count; i++)
+                    {
+                        if (oldToNew.TryGetValue(node.SourceFormulaNumbers[i], out int newNum))
+                            node.SourceFormulaNumbers[i] = newNum;
+                    }
+                }
+
                 if (node.ClosedBy != null)
                 {
                     for (int i = 0; i < node.ClosedBy.Count; i++)
@@ -240,12 +249,16 @@ namespace SolverGemini.code.logic
             if (!job.Node.IsClosed)
             {
                 AtomoConector? atom = null;
+                int pbSourceId = -1;
                 var pathFormulas = GetAllFormulasInPath(job.Node, job.LocalFormulas).ToList();
                 foreach (var f in pathFormulas) {
                     if (f.Formula.IsConector && !job.PBUsed.Contains(f.Formula)) {
                         var sub = f.Formula.ConectorProp!.Esquerda;
                         if (sub.IsAtomo && !ExistsInPath(job.Node, sub, job.LocalFormulas, out _) && !ExistsInPath(job.Node, FormulaFactory.Negate(sub), job.LocalFormulas, out _)) {
-                            atom = sub; job.PBUsed.Add(f.Formula); break;
+                            atom = sub; 
+                            pbSourceId = f.Number;
+                            job.PBUsed.Add(f.Formula); 
+                            break;
                         }
                     }
                 }
@@ -262,16 +275,16 @@ namespace SolverGemini.code.logic
                         }
                     }
 
-                    job.Node.LeftChild = new TableauNode(job.Node);
-                    job.Node.RightChild = new TableauNode(job.Node);
+                    job.Node.LeftChild = new TableauNode(job.Node) { RuleApplied = "PB", SourceFormulaNumbers = new List<int> { pbSourceId } };
+                    job.Node.RightChild = new TableauNode(job.Node) { RuleApplied = "PB", SourceFormulaNumbers = new List<int> { pbSourceId } };
                     Interlocked.Increment(ref pendingWork); 
 
-                    var lTf = new TableauFormula(Interlocked.Increment(ref _formulaCounter)-1, atom, "PB");
+                    var lTf = new TableauFormula(Interlocked.Increment(ref _formulaCounter)-1, atom, "PB", new List<int> { pbSourceId });
                     job.Node.LeftChild.Formulas.Add(lTf); _allDerivedFormulas.Add(lTf);
                     queue.Enqueue(new BranchJob(job.Node.LeftChild, new List<TableauFormula> { lTf }, new Queue<TableauFormula>(new[] { lTf }), new HashSet<AtomoConector>(job.PBUsed), job.Depth + 1));
 
                     var neg = FormulaFactory.Negate(atom);
-                    var rTf = new TableauFormula(Interlocked.Increment(ref _formulaCounter)-1, neg, "PB");
+                    var rTf = new TableauFormula(Interlocked.Increment(ref _formulaCounter)-1, neg, "PB", new List<int> { pbSourceId });
                     job.Node.RightChild.Formulas.Add(rTf); _allDerivedFormulas.Add(rTf);
                     queue.Enqueue(new BranchJob(job.Node.RightChild, new List<TableauFormula> { rTf }, new Queue<TableauFormula>(new[] { rTf }), new HashSet<AtomoConector>(job.PBUsed), job.Depth + 1));
                 }

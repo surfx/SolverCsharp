@@ -1,0 +1,10 @@
+# Desafio de Lógica: O Assassino (Adaptado)
+# Se o mordomo é culpado, a cozinheira é inocente.
+# Se a cozinheira é inocente, o jardineiro é culpado.
+# O jardineiro é culpado ou o mordomo é culpado.
+# Provamos que o jardineiro é culpado? (Adicionamos a negação da conclusão)
+M → ¬C
+¬C → J
+J ˅ M
+¬J
+# Resultado esperado: Deve fechar.

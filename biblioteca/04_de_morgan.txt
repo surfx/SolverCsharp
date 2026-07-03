@@ -1,0 +1,5 @@
+# Leis de De Morgan
+# Testa a expansão de negações de conectivos
+¬(A ˅ B)
+A
+# Resultado esperado: Fechado. ¬(A ˅ B) gera ¬A e ¬B. ¬A contradiz A.

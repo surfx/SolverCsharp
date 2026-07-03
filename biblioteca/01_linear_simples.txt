@@ -1,0 +1,5 @@
+# Exemplo Linear Simples (Sem Bifurcação)
+# Deve fechar rapidamente
+A ˄ B
+¬A
+# Resultado esperado: Contradição em A e ¬A

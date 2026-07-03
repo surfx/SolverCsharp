@@ -1,0 +1,6 @@
+# Exemplo com Bifurcação (KE)
+# A disjunção exigirá PB se o literal não estiver presente
+P ˅ Q
+¬P
+¬Q
+# Resultado esperado: Fechado. P˅Q e ¬P geram Q, que contradiz ¬Q.

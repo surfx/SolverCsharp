@@ -1,0 +1,14 @@
+# Teste de Estresse Massivo (Bifurcações em Cadeia)
+# Combinação de Bi-implicações e Disjunções
+A1 ↔ (A2 ˅ A3)
+A2 ↔ (A4 ˅ A5)
+A3 ↔ (A6 ˅ A7)
+A4 ↔ (A8 ˅ A9)
+A5 ↔ (A10 ˅ A11)
+A1
+# Adicionando contradição no final da árvore para ver o fechamento em cascata
+¬A8
+¬A9
+¬A10
+¬A11
+# Isso forçará o provador a subir a árvore fechando ramos.

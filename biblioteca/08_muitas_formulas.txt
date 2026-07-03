@@ -1,0 +1,10 @@
+# Teste de Estresse (Muitas Fórmulas)
+A ˅ B
+C ˅ D
+E ˅ F
+G ˅ H
+¬A
+¬C
+¬E
+¬G
+# Resultado esperado: Fechado através de várias eliminações lineares.

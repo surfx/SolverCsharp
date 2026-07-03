@@ -1,0 +1,7 @@
+# Caso Complexo com Múltiplas Bifurcações
+# Testa a árvore e a memória do provador
+(P ˄ Q) ˅ (R ˄ S)
+¬P ˅ ¬R
+Q
+S
+# Resultado esperado: Depende da aplicação do PB para testar caminhos.

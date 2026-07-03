@@ -1,0 +1,11 @@
+# Grid de Disjunções (Quadrado Latino Simples)
+# Tenta preencher um grid 2x2 com regras de exclusão.
+A11 ˅ A12
+A21 ˅ A22
+A11 ˅ A21
+A12 ˅ A22
+¬(A11 ˄ A12)
+¬(A21 ˄ A22)
+¬(A11 ˄ A21)
+¬(A12 ˄ A22)
+# Conjunto consistente. Deve gerar muitos ramos abertos.

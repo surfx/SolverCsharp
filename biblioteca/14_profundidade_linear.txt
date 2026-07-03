@@ -1,0 +1,13 @@
+# Teste de Profundidade de Árvore
+# Força ramos muito longos antes da bifurcação
+A → B
+B → C
+C → D
+D → E
+E → F
+F → G
+G → (H ˅ I)
+A
+¬H
+¬I
+# Resultado: Linear até o fim, onde bifurca e fecha.

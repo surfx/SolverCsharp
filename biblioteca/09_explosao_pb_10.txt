@@ -1,0 +1,18 @@
+# Exemplo de Explosão de Bifurcações (PB)
+# Este exemplo utiliza múltiplas disjunções sem seus literais negativos.
+# Como o KE prioriza regras lineares e não as encontra, ele será forçado a abrir PB para cada átomo.
+# Com 10 disjunções independentes, a árvore pode chegar a 2^10 ramos se não houver podas.
+P1 ˅ Q1
+P2 ˅ Q2
+P3 ˅ Q3
+P4 ˅ Q4
+P5 ˅ Q5
+P6 ˅ Q6
+P7 ˅ Q7
+P8 ˅ Q8
+P9 ˅ Q9
+P10 ˅ Q10
+# Para forçar o fechamento de todos os ramos e testar a exaustão:
+¬P1
+¬Q1
+# Isso deve fechar a base, mas o PB tentará explorar as outras 9.

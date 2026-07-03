@@ -1,0 +1,9 @@
+# Árvore Binária de Implicações
+# Força o PB a decidir sobre cadeias de dependência.
+A → (B ˅ C)
+B → (D ˅ E)
+C → (F ˅ G)
+D → (H ˅ I)
+E → (J ˅ K)
+A
+# Sem os literais de negação, o sistema terá que ramificar para explorar as possibilidades de B, C, D, etc.

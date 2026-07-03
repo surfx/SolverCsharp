@@ -1,0 +1,7 @@
+# Paradoxo/Contradição profunda
+# Testa encadeamento de regras
+A ↔ B
+B ↔ C
+A
+¬C
+# Resultado esperado: Fechado. A e A↔B -> B. B e B↔C -> C. C contradiz ¬C.

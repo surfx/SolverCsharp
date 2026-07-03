@@ -1,0 +1,15 @@
+# Sequência de Fibonacci Lógica (Crescimento Rápido)
+# F(n) <-> (F(n-1) ^ F(n-2))
+F5 ↔ (F4 ˄ F3)
+F4 ↔ (F3 ˄ F2)
+F3 ↔ (F2 ˄ F1)
+F2 ↔ (F1 ˄ F0)
+# Disjunções para forçar PB
+F1 ˅ G1
+F0 ˅ G0
+G1 ˅ H1
+G0 ˅ H0
+F5
+¬H1
+¬H0
+# Resultado esperado: Uma árvore densa com muitas interconexões.

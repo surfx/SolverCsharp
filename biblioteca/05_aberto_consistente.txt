@@ -1,0 +1,6 @@
+# Conjunto Aberto (Consistente)
+# Não há contradição aqui
+A ˅ B
+C → D
+A
+# Resultado esperado: Aberto. O tableau terminará com ramos abertos.

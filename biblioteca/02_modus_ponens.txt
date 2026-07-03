@@ -1,0 +1,6 @@
+# Modus Ponens
+# Típico exemplo de dedução linear
+P → Q
+P
+¬Q
+# Resultado esperado: Fechado. P e P→Q geram Q, que contradiz ¬Q.

@@ -224,7 +224,13 @@ namespace SolverGemini.code.ui
             if (formulas.Count == 0) return;
 
             SetUiState(true); _currentBifs = 0;
+            StatusLabel.Text = "Provando...";
             _cts = new CancellationTokenSource();
+            
+            TreeImage.Source = null;
+            _treeBitmap?.Dispose();
+            _treeBitmap = null;
+            ResetView();
             
             var solver = new TableauSolver();
             solver.OnProgress += (bifs) => { _currentBifs = bifs; };
@@ -233,6 +239,17 @@ namespace SolverGemini.code.ui
             {
                 var result = await solver.SolveAsync(formulas, ChkStopOnSat.IsChecked ?? false, _cts.Token, "Interface Visual").ConfigureAwait(false);
                 
+                if (_cts != null && _cts.Token.IsCancellationRequested) {
+                    await Dispatcher.UIThread.InvokeAsync(() => {
+                        StatusLabel.Text = "Prova Cancelada.";
+                        ProgressBar.IsIndeterminate = false;
+                        ProgressBar.Value = 0;
+                        SetUiState(false);
+                        _cts = null;
+                    });
+                    return;
+                }
+
                 if (result.Root != null) {
                     Logger.Info("MainWindow: Iniciando renderização em background...");
                     string tempFile = System.IO.Path.Combine(_tempDirPath, $"tree_{DateTime.Now.Ticks}.png");

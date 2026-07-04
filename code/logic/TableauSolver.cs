@@ -118,7 +118,7 @@ namespace SolverGemini.code.logic
                 });
             }
 
-            try { await completionTcs.Task; } catch {}
+            try { await completionTcs.Task.WaitAsync(externalCt); } catch (OperationCanceledException) { Logger.Info("Solver: Operação cancelada externamente."); internalCts.Cancel(); } catch {}
             
             internalCts.Cancel(); 
             _stopwatch.Stop();
@@ -153,6 +153,8 @@ namespace SolverGemini.code.logic
 
         private void ProcessJob(BranchJob job, ConcurrentQueue<BranchJob> queue, ref int pendingWork, bool stopOnSat, CancellationTokenSource cts, CancellationToken token)
         {
+            if (token.IsCancellationRequested) throw new OperationCanceledException(token);
+            
             if (job.Depth > _maxReachedDepth) { lock(this) { if (job.Depth > _maxReachedDepth) _maxReachedDepth = job.Depth; } }
             if (job.Depth > 1500) return;
 
@@ -160,7 +162,7 @@ namespace SolverGemini.code.logic
 
             while (job.Agenda.Count > 0)
             {
-                if (token.IsCancellationRequested) return;
+                if (token.IsCancellationRequested) throw new OperationCanceledException(token);
                 var current = job.Agenda.Dequeue();
 
                 if (job.PathAtoms.Contains(FormulaFactory.Negate(current.Formula))) {
@@ -216,6 +218,8 @@ namespace SolverGemini.code.logic
                             }
                         }
                     }
+
+                    if (token.IsCancellationRequested) throw new OperationCanceledException(token);
 
                     job.Node.LeftChild = new TableauNode(job.Node);
                     job.Node.RightChild = new TableauNode(job.Node);

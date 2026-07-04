@@ -50,6 +50,68 @@ namespace SolverGemini.code.logic
             public bool WasEarlyStopped { get; set; }
             public string Log { get; set; } = "";
             public List<TableauFormula> Derivations { get; set; } = new();
+
+            public string GenerateReport()
+            {
+                var sb = new StringBuilder();
+                sb.AppendLine("======================================================================");
+                sb.AppendLine("                 SOLVER GEMINI - RELATÓRIO TÉCNICO                   ");
+                sb.AppendLine("======================================================================");
+                sb.AppendLine($"[FAMÍLIA]      {Family}");
+                sb.AppendLine($"[TEMPO]        Duração: {TimeSpentMs}ms ({TimeSpentMs} ms)");
+                
+                double vel = TimeSpentMs > 0 ? (TotalFormulas / (double)TimeSpentMs) * 1000 : TotalFormulas;
+                sb.AppendLine($"               Velocidade: {vel:F0} formulas/s");
+                
+                sb.AppendLine($"[MEMÓRIA]      Uso Total:   {TotalMemoryMb:F2} MB");
+                sb.AppendLine($"               Pico de RAM: {PeakMemoryMb:F2} MB");
+                
+                sb.AppendLine($"[CPU]          Processadores: {Environment.ProcessorCount}");
+                sb.AppendLine($"               Tempo de CPU:  {Process.GetCurrentProcess().TotalProcessorTime.TotalSeconds:F2}s");
+                
+                var gpu = GpuAcceleration.GetGpuMetrics();
+                string gpuName = gpu.Success ? gpu.Name : "N/D";
+                double vramUsed = gpu.Success ? gpu.UsedMemoryMb : 0;
+                double vramTotal = gpu.Success ? gpu.TotalMemoryMb : 0;
+                double gpuLoad = gpu.Success ? gpu.Utilization : 0;
+
+                sb.AppendLine($"[GPU]          Modelo: {gpuName}");
+                sb.AppendLine($"               VRAM:   {vramUsed}MB / {vramTotal}MB");
+                sb.AppendLine($"               Carga:  {gpuLoad}%");
+                
+                string estado = OpenBranches > 0 ? "CONSISTENTE" : "INCONSISTENTE";
+                sb.AppendLine($"[ESTADO]       Resultado: {estado}");
+                sb.AppendLine("----------------------------------------------------------------------");
+                sb.AppendLine("ESTATÍSTICAS DA ÁRVORE:");
+                sb.AppendLine($"├─ Nós Totais:       {TotalNodes}");
+                sb.AppendLine($"├─ Altura Máxima:    {MaxDepth}");
+                sb.AppendLine($"├─ Bifurcações (PB): {TotalBifurcations}");
+                sb.AppendLine($"└─ Ramos:            {OpenBranches} abertos, {ClosedBranches} fechados");
+                sb.AppendLine("----------------------------------------------------------------------");
+                sb.AppendLine("REGRAS APLICADAS:");
+                sb.AppendLine($"├─ Total de Fórmulas:    {TotalFormulas}");
+                int totalRegras = LinearRules + EliminationRules + TotalBifurcations;
+                sb.AppendLine($"├─ Total de Regras:      {totalRegras}");
+                sb.AppendLine($"├─ Regras Unárias (Lin): {LinearRules}");
+                sb.AppendLine($"├─ Regras Binárias (Eli): {EliminationRules}");
+                sb.AppendLine($"└─ Regras de PB:         {TotalBifurcations}");
+                sb.AppendLine("----------------------------------------------------------------------");
+                sb.AppendLine("PASSOS DA PROVA (DERIVAÇÕES):");
+                
+                foreach (var f in Derivations) {
+                    string strForm = f.Formula?.ToString() ?? "???";
+                    string baseInfo = $"{f.Number}: {strForm}".PadRight(43);
+                    
+                    string ruleText = f.RuleApplied ?? "Premissa";
+                    if (f.UsedFormulas != null && f.UsedFormulas.Count > 0) {
+                        ruleText += $": {string.Join(", ", f.UsedFormulas)}";
+                    }
+                    
+                    sb.AppendLine($"   {baseInfo}[{ruleText}]");
+                }
+                sb.AppendLine("======================================================================");
+                return sb.ToString();
+            }
         }
 
         private class BranchJob
@@ -129,7 +191,7 @@ namespace SolverGemini.code.logic
             var derivations = _allDerivedFormulas.OrderBy(x => x.Number).ToList();
 
             var result = new SolverResult {
-                Root = root, // ESSENCIAL: Fix para o erro "não exibiu árvore"
+                Root = root,
                 Family = family,
                 TimeSpentMs = _stopwatch.ElapsedMilliseconds,
                 PeakMemoryMb = Process.GetCurrentProcess().PeakWorkingSet64 / 1024.0 / 1024.0,
@@ -165,8 +227,11 @@ namespace SolverGemini.code.logic
                 if (token.IsCancellationRequested) throw new OperationCanceledException(token);
                 var current = job.Agenda.Dequeue();
 
-                if (job.PathAtoms.Contains(FormulaFactory.Negate(current.Formula))) {
+                var negAtom = FormulaFactory.Negate(current.Formula);
+                if (job.PathAtoms.Contains(negAtom)) {
+                    var negFormula = pathList.FirstOrDefault(x => x.Formula == negAtom);
                     job.Node.IsClosed = true;
+                    if (negFormula != null) job.Node.ClosedBy = new List<int> { current.Number, negFormula.Number };
                     return;
                 }
 
@@ -174,11 +239,18 @@ namespace SolverGemini.code.logic
                 foreach (var der in linear) {
                     if (!job.PathAtoms.Contains(der)) {
                         Interlocked.Increment(ref _linearApplied);
-                        var tf = new TableauFormula(Interlocked.Increment(ref _formulaCounter), der, "Linear");
+                        var tf = new TableauFormula(Interlocked.Increment(ref _formulaCounter), der, "Linear", new List<int> { current.Number });
                         job.Node.Formulas.Add(tf); job.LocalFormulas.Add(tf); job.Agenda.Enqueue(tf); _allDerivedFormulas.Add(tf);
                         job.PathAtoms.Add(der);
                         pathList.Add(tf);
-                        if (job.PathAtoms.Contains(FormulaFactory.Negate(der))) { job.Node.IsClosed = true; return; }
+                        
+                        var derNegAtom = FormulaFactory.Negate(der);
+                        if (job.PathAtoms.Contains(derNegAtom)) {
+                            var negFormula2 = pathList.FirstOrDefault(x => x.Formula == derNegAtom);
+                            job.Node.IsClosed = true; 
+                            if (negFormula2 != null) job.Node.ClosedBy = new List<int> { tf.Number, negFormula2.Number };
+                            return; 
+                        }
                     }
                 }
 
@@ -186,11 +258,18 @@ namespace SolverGemini.code.logic
                     var der = GetBinary(current.Formula, pathList[i].Formula) ?? GetBinary(pathList[i].Formula, current.Formula);
                     if (der != null && !job.PathAtoms.Contains(der)) {
                         Interlocked.Increment(ref _eliminationApplied);
-                        var tf = new TableauFormula(Interlocked.Increment(ref _formulaCounter), der, "Eliminação");
+                        var tf = new TableauFormula(Interlocked.Increment(ref _formulaCounter), der, "Eliminação", new List<int> { current.Number, pathList[i].Number });
                         job.Node.Formulas.Add(tf); job.LocalFormulas.Add(tf); job.Agenda.Enqueue(tf); _allDerivedFormulas.Add(tf);
                         job.PathAtoms.Add(der);
                         pathList.Add(tf);
-                        if (job.PathAtoms.Contains(FormulaFactory.Negate(der))) { job.Node.IsClosed = true; return; }
+                        
+                        var derNegAtom2 = FormulaFactory.Negate(der);
+                        if (job.PathAtoms.Contains(derNegAtom2)) { 
+                            var negFormula3 = pathList.FirstOrDefault(x => x.Formula == derNegAtom2);
+                            job.Node.IsClosed = true;
+                            if (negFormula3 != null) job.Node.ClosedBy = new List<int> { tf.Number, negFormula3.Number };
+                            return; 
+                        }
                     }
                 }
             }
@@ -221,17 +300,26 @@ namespace SolverGemini.code.logic
 
                     if (token.IsCancellationRequested) throw new OperationCanceledException(token);
 
-                    job.Node.LeftChild = new TableauNode(job.Node);
-                    job.Node.RightChild = new TableauNode(job.Node);
+                    job.Node.LeftChild = new TableauNode(job.Node) { RuleApplied = "PB" };
+                    job.Node.RightChild = new TableauNode(job.Node) { RuleApplied = "PB" };
+                    
+                    var splitFormula = pathList.FirstOrDefault(x => ExtractAtoms(x.Formula).Contains(atom));
+                    if (splitFormula != null) {
+                        job.Node.LeftChild.SourceFormulaNumbers.Add(splitFormula.Number);
+                        job.Node.RightChild.SourceFormulaNumbers.Add(splitFormula.Number);
+                    }
+
                     Interlocked.Add(ref pendingWork, 2); 
 
-                    var lTf = new TableauFormula(Interlocked.Increment(ref _formulaCounter), atom, "PB");
+                    var usedIds = splitFormula != null ? new List<int> { splitFormula.Number } : new List<int>();
+
+                    var lTf = new TableauFormula(Interlocked.Increment(ref _formulaCounter), atom, "PB", usedIds);
                     job.Node.LeftChild.Formulas.Add(lTf); _allDerivedFormulas.Add(lTf);
                     var leftPath = new HashSet<AtomoConector>(job.PathAtoms) { atom };
                     queue.Enqueue(new BranchJob(job.Node.LeftChild, new List<TableauFormula> { lTf }, new Queue<TableauFormula>(new[] { lTf }), leftPath, job.Depth + 1));
 
                     var neg = FormulaFactory.Negate(atom);
-                    var rTf = new TableauFormula(Interlocked.Increment(ref _formulaCounter), neg, "PB");
+                    var rTf = new TableauFormula(Interlocked.Increment(ref _formulaCounter), neg, "PB", usedIds);
                     job.Node.RightChild.Formulas.Add(rTf); _allDerivedFormulas.Add(rTf);
                     var rightPath = new HashSet<AtomoConector>(job.PathAtoms) { neg };
                     queue.Enqueue(new BranchJob(job.Node.RightChild, new List<TableauFormula> { rTf }, new Queue<TableauFormula>(new[] { rTf }), rightPath, job.Depth + 1));

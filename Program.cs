@@ -4,6 +4,7 @@ using System.Linq;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using System.Threading;
+using System.Diagnostics;
 using SolverGemini.code.logic;
 using SolverGemini.code.parser;
 using SolverGemini.code.ui;
@@ -41,7 +42,11 @@ namespace SolverGemini
                     RunGuiMode(args);
                 }
             } catch (Exception ex) { Logger.Error("FATAL", ex); }
-            finally { Logger.Shutdown(); GpuAcceleration.Shutdown(); }
+            finally { 
+                Logger.Shutdown(); 
+                GpuAcceleration.Shutdown(); 
+                Environment.Exit(0);
+            }
         }
 
         private static void RunGuiMode(string[] args) {
@@ -59,11 +64,14 @@ namespace SolverGemini
             Console.WriteLine("=== CLI MODE ===");
             if (!File.Exists(inputFile)) return;
             if (!Directory.Exists(outputDir)) Directory.CreateDirectory(outputDir);
+            
+            string fileName = Path.GetFileNameWithoutExtension(inputFile);
             var formulas = Parser.ParseMulti(File.ReadAllText(inputFile));
             var solver = new TableauSolver();
-            var result = await solver.SolveAsync(formulas, stopOnSat, default, Path.GetFileName(inputFile));
-            string logFile = Path.Combine(outputDir, Path.GetFileNameWithoutExtension(inputFile) + ".log");
-            File.WriteAllText(logFile, result.Log);
+            var result = await solver.SolveAsync(formulas, stopOnSat, default, fileName);
+            
+            string logFile = Path.Combine(outputDir, fileName + ".log");
+            File.WriteAllText(logFile, result.GenerateReport());
             Console.WriteLine("LOG_FILE: " + logFile);
         }
     }

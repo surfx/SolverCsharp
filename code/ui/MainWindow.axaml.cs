@@ -71,11 +71,6 @@ namespace SolverGemini.code.ui
         private void Window_Closed(object? sender, EventArgs e)
         {
             CleanupTempDir();
-            Logger.Shutdown();
-            if (Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
-            {
-                desktop.Shutdown();
-            }
         }
 
         private void DrawingArea_PointerPressed(object? sender, PointerPressedEventArgs e)

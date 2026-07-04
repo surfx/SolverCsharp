@@ -10,6 +10,7 @@ echo "Encerrando instâncias do SolverGemini..."
 
 # 2. Limpar logs e dumps antes de começar
 rm -rf ../logs/*
+rm -rf ../tests/*
 rm -rf ../bin/Release/net10.0/dumps/*
 
 # 3. Compilar em modo Release

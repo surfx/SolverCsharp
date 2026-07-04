@@ -57,7 +57,7 @@ namespace SolverGemini.code.ui
 
             while (posStack.Count > 0) {
                 var n = posStack.Pop();
-                n.Height = _isCompact ? CompactLineHeight : (n.Formulas.Count * LineHeight);
+                n.Height = _isCompact ? (Math.Max(1, n.Formulas.Count) * CompactLineHeight) : (n.Formulas.Count * LineHeight);
                 MinX = Math.Min(MinX, n.PosX - (n.Width/2));
                 MaxX = Math.Max(MaxX, n.PosX + (n.Width/2));
                 MaxY = Math.Max(MaxY, n.PosY + n.Height + 80);
@@ -111,18 +111,26 @@ namespace SolverGemini.code.ui
                 if (node.IsClosed) cr.SetSourceRGB(0, 0.6, 0);
                 else if (node.LeftChild == null) cr.SetSourceRGB(0.8, 0, 0);
                 else cr.SetSourceRGB(0.5, 0.5, 0.5);
-                cr.Arc(node.PosX, node.PosY + 5, CompactNodeRadius, 0, 2 * Math.PI);
-                cr.Fill();
+                
+                double cy = node.PosY + 5;
+                int count = Math.Max(1, node.Formulas?.Count ?? 0);
+                for (int i = 0; i < count; i++) {
+                    cr.Arc(node.PosX, cy, CompactNodeRadius, 0, 2 * Math.PI);
+                    cr.Fill();
+                    cy += CompactLineHeight;
+                }
             } else {
                 double cy = node.PosY;
                 cr.SetSourceRGB(0, 0, 0);
                 
                 if (node.Formulas == null || node.Formulas.Count == 0) return;
 
-                double maxFWidth = node.Formulas.Max(f => (f?.Formula?.ToString()?.Length ?? 0) * 8.5);
+                var validFormulas = node.Formulas.Where(f => f?.Formula != null).ToList();
+                if (validFormulas.Count == 0) return;
+
+                double maxFWidth = validFormulas.Max(f => (f.Formula.ToString()?.Length ?? 0) * 8.5);
                 
-                foreach (var f in node.Formulas) {
-                    if (f == null || f.Formula == null) continue;
+                foreach (var f in validFormulas) {
                     string fText = f.Formula.ToString() ?? "";
                     string nText = $"{f.Number}:";
                     

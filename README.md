@@ -37,17 +37,17 @@ cd scripts/
 ### Modo Console (CLI)
 Para processar arquivos grandes e exportar resultados automaticamente:
 ```bash
-./run.sh <arquivo_entrada.txt> <pasta_de_saida/> [--stop-on-sat]
+./run.sh <arquivo_entrada> <pasta_de_saida/> [--stop-on-sat]
 ```
 
 **Parâmetros:**
-1.  `<arquivo_entrada.txt>`: O caminho para o arquivo de texto contendo as premissas lógicas (uma por linha). Suporta conectores padrão (`&, |, ->, <->, !`) e símbolos lógicos (`˄, ˅, →, ↔, ¬`).
+1.  `<arquivo_entrada>`: O caminho para o arquivo contendo as premissas lógicas (uma por linha). Suporta conectores padrão (`&, |, ->, <->, !`) e símbolos lógicos (`˄, ˅, →, ↔, ¬`).
 2.  `<pasta_de_saida/>`: O diretório onde o relatório detalhado de prova (`prova_TIMESTAMP.log`) e a imagem da árvore (`arvore_TIMESTAMP.png`) serão salvos.
 3.  `--stop-on-sat` (Opcional): Se ativado, o motor encerra a execução assim que encontrar o primeiro ramo consistente (aberto). Ideal para verificar satisfatibilidade em problemas massivos. Obs: o sistema cria threads por ramos, de forma que ele pode terminar a execução da prova para os ramos em threads.
 
 **Exemplo:**
 ```bash
-./run.sh ../biblioteca/17_matriz_conflito_15.txt /home/user/testes/ --stop-on-sat
+./run.sh ../biblioteca/complexo/15_matriz_conflito_15 /home/user/testes/ --stop-on-sat
 ```
 
 ## 📂 Estrutura do Projeto

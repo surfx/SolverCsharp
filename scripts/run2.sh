@@ -1,11 +1,11 @@
 #!/bin/bash
 
 DIR_SAIDA="/home/emerson/Área de trabalho/testes"
-ARQ_PROVA="/mnt/disco_d/projetos/csharp/SolverGemini/biblioteca/17_matriz_conflito_15.txt"
-ARQ_PROVA="/mnt/disco_d/projetos/csharp/SolverGemini/biblioteca/18_labirinto_dependencias.txt"
-ARQ_PROVA="/mnt/disco_d/projetos/csharp/SolverGemini/biblioteca/19_tabuleiro_contradicao.txt"
-ARQ_PROVA="/mnt/disco_d/projetos/csharp/SolverGemini/biblioteca/20_fibonacci_logico.txt"
-ARQ_PROVA="/mnt/disco_d/projetos/csharp/SolverGemini/biblioteca/21_fibonacci_logico.txt"
+ARQ_PROVA="/mnt/disco_d/projetos/csharp/SolverGemini/biblioteca/php/php_06_05"
+ARQ_PROVA="/mnt/disco_d/projetos/csharp/SolverGemini/biblioteca/php/php_08_07"
+ARQ_PROVA="/mnt/disco_d/projetos/csharp/SolverGemini/biblioteca/complexo/15_matriz_conflito_15"
+ARQ_PROVA="/mnt/disco_d/projetos/csharp/SolverGemini/biblioteca/fibonacci/19_fibonacci_logico"
+ARQ_PROVA="/mnt/disco_d/projetos/csharp/SolverGemini/biblioteca/php/php_08_07"
 
 # --- Execução ---
 ./kill.sh > /dev/null 2>&1

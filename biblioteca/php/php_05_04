@@ -1,0 +1,58 @@
+# Pigeonhole Principle (5 pombos, 4 casas)
+# Este teste é significativamente mais pesado para o Tableau Analítico.
+
+# Distribuição dos pombos
+P11 ˅ P12 ˅ P13 ˅ P14
+P21 ˅ P22 ˅ P23 ˅ P24
+P31 ˅ P32 ˅ P33 ˅ P34
+P41 ˅ P42 ˅ P43 ˅ P44
+P51 ˅ P52 ˅ P53 ˅ P54
+
+# Restrições (Não pode haver dois pombos na mesma casa j)
+# Casa 1
+¬(P11 ˄ P21)
+¬(P11 ˄ P31)
+¬(P11 ˄ P41)
+¬(P11 ˄ P51)
+¬(P21 ˄ P31)
+¬(P21 ˄ P41)
+¬(P21 ˄ P51)
+¬(P31 ˄ P41)
+¬(P31 ˄ P51)
+¬(P41 ˄ P51)
+
+# Casa 2
+¬(P12 ˄ P22)
+¬(P12 ˄ P32)
+¬(P12 ˄ P42)
+¬(P12 ˄ P52)
+¬(P22 ˄ P32)
+¬(P22 ˄ P42)
+¬(P22 ˄ P52)
+¬(P32 ˄ P42)
+¬(P32 ˄ P52)
+¬(P42 ˄ P52)
+
+# Casa 3
+¬(P13 ˄ P23)
+¬(P13 ˄ P33)
+¬(P13 ˄ P43)
+¬(P13 ˄ P53)
+¬(P23 ˄ P33)
+¬(P23 ˄ P43)
+¬(P23 ˄ P53)
+¬(P33 ˄ P43)
+¬(P33 ˄ P53)
+¬(P43 ˄ P53)
+
+# Casa 4
+¬(P14 ˄ P24)
+¬(P14 ˄ P34)
+¬(P14 ˄ P44)
+¬(P14 ˄ P54)
+¬(P24 ˄ P34)
+¬(P24 ˄ P44)
+¬(P24 ˄ P54)
+¬(P34 ˄ P44)
+¬(P34 ˄ P54)
+¬(P44 ˄ P54)

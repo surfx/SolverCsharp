@@ -134,7 +134,7 @@ namespace SolverGemini.code.parser
             ESimbolo[] ordem = { ESimbolo.BIIMPLICA, ESimbolo.IMPLICA, ESimbolo.OU, ESimbolo.E };
             foreach (var s in ordem)
             {
-                int idx = items.FindLastIndex(x => x.Simbolo == s);
+                int idx = items.FindIndex(x => x.Simbolo == s);
                 if (idx != -1)
                 {
                     var esq = ProcessarListaItems(items.GetRange(0, idx));

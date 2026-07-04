@@ -1,0 +1,6 @@
+# Steiner Triple System S(2,3,7) - Problema de Existência
+# 7 pontos, blocos de 3. Cada par aparece em exatamente 1 bloco.
+S1 ˅ S2 ˅ S3
+¬(S1 ˄ S2)
+¬(S1 ˄ S3)
+¬(S2 ˄ S3)

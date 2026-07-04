@@ -1,0 +1,9 @@
+# Pigeonhole Principle (2 pombos, 1 casas)
+# Esperado: INCONSISTENTE
+
+P11
+P21
+
+# Restrições de colisão
+# Casa 1
+¬(P11 ˄ P21)

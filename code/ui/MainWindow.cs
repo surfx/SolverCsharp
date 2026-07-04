@@ -17,6 +17,8 @@ namespace SolverGemini.code.ui
         private DrawingArea _drawingArea;
         private TableauSolver.SolverResult? _lastResult;
         private TableauRenderer _renderer;
+        private readonly object _drawLock = new object();
+        private ImageSurface? _cachedSurface;
         
         // Panning e Zoom
         private double _panX = 0;
@@ -34,12 +36,15 @@ namespace SolverGemini.code.ui
         private ProgressBar _progressBar;
         private Label _statusLabel;
         private Scale _zoomSlider;
+        private Button _btnCenter;
         private CheckButton _chkStopOnSat; // NOVO CHECKBOX
+        private ScrolledWindow _drawingScrolled;
         
         private CancellationTokenSource? _cts;
 
         public MainWindow() : base("SolverGemini - Tableaux KE")
         {
+            Logger.Info("Iniciando SolverGemini...");
             SetDefaultSize(1000, 900);
             SetPosition(WindowPosition.Center);
             DeleteEvent += (o, e) => Application.Quit();
@@ -74,10 +79,10 @@ namespace SolverGemini.code.ui
             _drawingArea.MotionNotifyEvent += OnDrawingAreaMotionNotify;
             _drawingArea.ScrollEvent += OnDrawingAreaScroll;
             
-            ScrolledWindow drawingScrolled = new ScrolledWindow();
-            drawingScrolled.Add(_drawingArea);
-            drawingScrolled.MinContentHeight = 200;
-            drawingVBox.PackStart(drawingScrolled, true, true, 0);
+            _drawingScrolled = new ScrolledWindow();
+            _drawingScrolled.Add(_drawingArea);
+            _drawingScrolled.MinContentHeight = 200;
+            drawingVBox.PackStart(_drawingScrolled, true, true, 0);
 
             vPaned.Pack2(drawingVBox, true, true);
             mainVBox.PackStart(vPaned, true, true, 0);
@@ -99,6 +104,11 @@ namespace SolverGemini.code.ui
             _zoomSlider.Value = 1.0;
             _zoomSlider.ValueChanged += OnZoomSliderChanged;
             controlBox.PackStart(_zoomSlider, true, true, 5);
+
+            _btnCenter = new Button("Centralizar");
+            _btnCenter.TooltipText = "Reseta o zoom para 100% e centraliza a árvore no topo.";
+            _btnCenter.Clicked += (s, e) => ResetView();
+            controlBox.PackStart(_btnCenter, false, false, 5);
             
             mainVBox.PackStart(controlBox, false, false, 2);
 
@@ -172,8 +182,11 @@ namespace SolverGemini.code.ui
             {
                 double dx = args.Event.X - _lastMouseX;
                 double dy = args.Event.Y - _lastMouseY;
-                _panX += dx / _zoomScale;
-                _panY += dy / _zoomScale;
+                
+                // Arraste intuitivo
+                _panX -= dx / _zoomScale;
+                _panY -= dy / _zoomScale;
+                
                 _lastMouseX = args.Event.X;
                 _lastMouseY = args.Event.Y;
                 _drawingArea.QueueDraw();
@@ -193,13 +206,12 @@ namespace SolverGemini.code.ui
             double mouseX = args.Event.X;
             double mouseY = args.Event.Y;
             double centerW = _drawingArea.AllocatedWidth / 2.0;
+            double centerH = 40; 
 
-            double logicMouseX = (mouseX - centerW) / oldZoom - _panX;
-            double logicMouseY = (mouseY - 20) / oldZoom - _panY;
+            _panX += (mouseX - centerW) * (1.0 / oldZoom - 1.0 / _zoomScale);
+            _panY += (mouseY - centerH) * (1.0 / oldZoom - 1.0 / _zoomScale);
 
-            _panX = (mouseX - centerW) / _zoomScale - logicMouseX;
-            _panY = (mouseY - 20) / _zoomScale - logicMouseY;
-
+            UpdateCache();
             _drawingArea.QueueDraw();
         }
 
@@ -207,24 +219,98 @@ namespace SolverGemini.code.ui
         {
             if (Math.Abs(_zoomScale - _zoomSlider.Value) > 0.001)
             {
-                double centerW = _drawingArea.AllocatedWidth / 2.0;
-                double centerH = _drawingArea.AllocatedHeight / 2.0;
-                double logicCenterX = (centerW - centerW) / _zoomScale - _panX;
-                double logicCenterY = (centerH - 20) / _zoomScale - _panY;
                 _zoomScale = _zoomSlider.Value;
-                _panX = (centerW - centerW) / _zoomScale - logicCenterX;
-                _panY = (centerH - 20) / _zoomScale - logicCenterY;
+                UpdateCache();
                 _drawingArea.QueueDraw();
+            }
+        }
+
+        private void ResetView()
+        {
+            _zoomScale = 1.0;
+            _zoomSlider.Value = 1.0;
+            
+            if (_lastResult?.Root != null)
+            {
+                // PanX e PanY agora representam a coordenada LÓGICA central da árvore
+                _panX = (_renderer.MinX + _renderer.MaxX) / 2.0;
+                _panY = _renderer.MinY;
+
+                if (_drawingScrolled.Hadjustment != null) _drawingScrolled.Hadjustment.Value = 0;
+                if (_drawingScrolled.Vadjustment != null) _drawingScrolled.Vadjustment.Value = 0;
+            }
+            _drawingArea.QueueDraw();
+        }
+
+        private void UpdateCache()
+        {
+            lock (_drawLock)
+            {
+                try {
+                    _cachedSurface?.Dispose();
+                    _cachedSurface = null;
+                    if (_lastResult?.Root == null) return;
+
+                    // Se a árvore for MUITO grande, não usamos cache (o modo compacto de bolinhas já é rápido o suficiente)
+                    double treeW = _renderer.MaxX - _renderer.MinX;
+                    double treeH = _renderer.MaxY - _renderer.MinY;
+                    
+                    if (treeW > 5000 || treeH > 5000) return; 
+
+                    double margin = 100;
+                    double w = (treeW + margin * 2) * _zoomScale;
+                    double h = (treeH + margin * 2) * _zoomScale;
+
+                    if (w > 8000 || h > 8000) return; // Segurança contra crash
+
+                    _cachedSurface = new ImageSurface(Format.Argb32, (int)Math.Ceiling(w), (int)Math.Ceiling(h));
+                    using (var cr = new Context(_cachedSurface))
+                    {
+                        double offX = (-_renderer.MinX + margin) * _zoomScale;
+                        double offY = margin * _zoomScale;
+                        _renderer.Render(cr, _lastResult.Root, w, offX, offY, _zoomScale, null);
+                    }
+                } catch {
+                    _cachedSurface = null;
+                }
             }
         }
 
         private void OnDrawingAreaDrawn(object o, DrawnArgs args)
         {
-            if (_lastResult?.Root != null)
+            lock (_drawLock)
             {
+                var cr = args.Cr;
+                cr.SetSourceRGB(1, 1, 1);
+                cr.Paint();
+
+                if (_lastResult?.Root == null) return;
+
                 var alloc = _drawingArea.Allocation;
-                var viewport = new Gdk.Rectangle(0, 0, alloc.Width, alloc.Height);
-                _renderer.Render(args.Cr, _lastResult.Root, alloc.Width, _panX, _panY, _zoomScale, viewport);
+                double screenCenterX = alloc.Width / 2.0;
+                double screenTopY = 40;
+
+                if (_cachedSurface != null)
+                {
+                    double margin = 100;
+                    // Coordenada lógica do topo-esquerdo do cache
+                    double cacheLogicalLeft = _renderer.MinX - margin;
+                    double cacheLogicalTop = _renderer.MinY - margin;
+
+                    // Onde esse ponto lógico deve aparecer na tela?
+                    double drawX = screenCenterX + (cacheLogicalLeft - _panX) * _zoomScale;
+                    double drawY = screenTopY + (cacheLogicalTop - _panY) * _zoomScale;
+
+                    cr.SetSourceSurface(_cachedSurface, (int)drawX, (int)drawY);
+                    cr.Paint();
+                }
+                else
+                {
+                    // Renderização Direta (Bolinhas)
+                    double drawX = screenCenterX - (_panX * _zoomScale);
+                    double drawY = screenTopY - (_panY * _zoomScale);
+                    _renderer.Render(cr, _lastResult.Root, alloc.Width, drawX, drawY, _zoomScale);
+                }
             }
         }
 
@@ -252,20 +338,25 @@ namespace SolverGemini.code.ui
 
             try 
             {
-                _lastResult = await solver.SolveAsync(formulas, _chkStopOnSat.Active, _cts.Token);
+                var result = await solver.SolveAsync(formulas, _chkStopOnSat.Active, _cts.Token);
                 
-                int totalBifs = _renderer.CountBifurcations(_lastResult.Root);
-                _renderer.CalculateLayout(_lastResult.Root, totalBifs > 500);
+                lock (_drawLock)
+                {
+                    _lastResult = result;
+                    int totalBifs = _renderer.CountBifurcations(_lastResult.Root);
+                    _renderer.CalculateLayout(_lastResult.Root, totalBifs > 200);
+                    
+                    int drawW = (int)Math.Min(_renderer.MaxX - _renderer.MinX + 100, TableauRenderer.MaxSurfaceSize);
+                    int drawH = (int)Math.Min(_renderer.MaxY - _renderer.MinY + 100, TableauRenderer.MaxSurfaceSize);
+                    _drawingArea.SetSizeRequest(drawW, drawH);
+                }
                 
-                int drawW = (int)Math.Min(_renderer.MaxX - _renderer.MinX + 100, TableauRenderer.MaxSurfaceSize);
-                int drawH = (int)Math.Min(_renderer.MaxY - _renderer.MinY + 100, TableauRenderer.MaxSurfaceSize);
-                _drawingArea.SetSizeRequest(drawW, drawH);
-                
-                // Centralização Inicial
-                var alloc = _drawingArea.Allocation;
-                double viewW = (alloc.Width > 0) ? alloc.Width : 1000;
-                _panX = (viewW / 2.0) - (_zoomScale * (_renderer.MinX + _renderer.MaxX) / 2.0);
-                _panY = 30;
+                // Aguarda um ciclo da UI para garantir que a DrawingArea tenha o tamanho correto antes de centralizar
+                Application.Invoke((sender_inv, args_inv) => {
+                    UpdateCache();
+                    ResetView();
+                    _drawingArea.QueueDraw();
+                });
 
                 _statusLabel.Text = $"Concluido em {_lastResult.TimeSpentMs}ms. Ramos: {_lastResult.OpenBranches}/{_lastResult.ClosedBranches}";
                 _progressBar.Fraction = 1.0;

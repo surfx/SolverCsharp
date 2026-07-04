@@ -17,6 +17,7 @@ namespace SolverGemini
         [STAThread]
         public static void Main(string[] args)
         {
+            GpuAcceleration.Initialize();
             string baseDir = AppDomain.CurrentDomain.BaseDirectory;
             string dumpPath = System.IO.Path.Combine(baseDir, "dumps");
             
@@ -30,12 +31,16 @@ namespace SolverGemini
             if (args.Length >= 2)
             {
                 bool stopOnSat = args.Contains("--stop-on-sat");
+                bool noLogs = args.Contains("--no-logs");
+                
+                if (noLogs) Logger.IsSilenced = true;
+
                 var positionalArgs = args.Where(a => !a.StartsWith("--")).ToList();
                 
                 if (positionalArgs.Count >= 2) {
                     RunCliMode(positionalArgs[0], positionalArgs[1], stopOnSat).Wait();
                 } else {
-                    Console.WriteLine("Uso: ./run.sh <arquivo_entrada> <pasta_saida> [--stop-on-sat]");
+                    Console.WriteLine("Uso: ./run.sh <arquivo_entrada> <pasta_saida> [--stop-on-sat] [--no-logs]");
                 }
             }
             else
@@ -57,6 +62,7 @@ namespace SolverGemini
             Console.WriteLine("Entrada: " + inputFile);
             Console.WriteLine("Saída:   " + outputDir);
             if (stopOnSat) Console.WriteLine("Modo:    Early Stopping (--stop-on-sat)");
+            if (Logger.IsSilenced) Console.WriteLine("Logs:    Desativados (--no-logs)");
 
             if (!File.Exists(inputFile)) { Console.WriteLine("Erro: Arquivo de entrada não existe."); return; }
             if (!Directory.Exists(outputDir)) Directory.CreateDirectory(outputDir);

@@ -37,7 +37,8 @@ namespace SolverGemini.code.ui
         private Label _statusLabel;
         private Scale _zoomSlider;
         private Button _btnCenter;
-        private CheckButton _chkStopOnSat; // NOVO CHECKBOX
+        private CheckButton _chkStopOnSat;
+        private CheckButton _chkNoLogs;
         private ScrolledWindow _drawingScrolled;
         
         private CancellationTokenSource? _cts;
@@ -99,6 +100,11 @@ namespace SolverGemini.code.ui
             _chkStopOnSat.TooltipText = "Para a execução assim que encontrar o primeiro ramo consistente (aberto).";
             controlBox.PackStart(_chkStopOnSat, false, false, 5);
 
+            _chkNoLogs = new CheckButton("No logs");
+            _chkNoLogs.Active = true; 
+            _chkNoLogs.TooltipText = "Desativa logs massivos de diagnóstico para performance máxima.";
+            controlBox.PackStart(_chkNoLogs, false, false, 5);
+
             controlBox.PackStart(new Label("Zoom:"), false, false, 5);
             _zoomSlider = new Scale(Orientation.Horizontal, 0.01, 2.0, 0.01);
             _zoomSlider.Value = 1.0;
@@ -152,6 +158,7 @@ namespace SolverGemini.code.ui
             _btnOpen.Sensitive = !processing;
             _btnCancel.Sensitive = processing;
             _chkStopOnSat.Sensitive = !processing;
+            _chkNoLogs.Sensitive = !processing;
             _btnSave.Sensitive = !processing && _lastResult != null;
             _inputTextView.Sensitive = !processing;
         }
@@ -328,6 +335,8 @@ namespace SolverGemini.code.ui
             _cts = new CancellationTokenSource();
             _panX = 0; _panY = 0; _zoomScale = 1.0; _zoomSlider.Value = 1.0;
             
+            Logger.IsSilenced = _chkNoLogs.Active;
+
             var solver = new TableauSolver();
             solver.OnProgress += (bifs) => {
                 Application.Invoke((s, a) => {

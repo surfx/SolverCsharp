@@ -62,12 +62,14 @@ namespace SolverGemini.code.logic
             public TableauNode Node { get; set; }
             public List<TableauFormula> LocalFormulas { get; set; } 
             public Queue<TableauFormula> Agenda { get; set; }
-            public HashSet<AtomoConector> PathAtoms { get; set; } // O(1) lookup
+            public HashSet<AtomoConector> PathAtoms { get; set; } 
+            public HashSet<int> PathAtomIds { get; set; } 
             public int Depth { get; set; }
 
             public BranchJob(TableauNode node, List<TableauFormula> local, Queue<TableauFormula> agenda, HashSet<AtomoConector> pathAtoms, int depth)
             {
                 Node = node; LocalFormulas = local; Agenda = agenda; PathAtoms = pathAtoms; Depth = depth;
+                PathAtomIds = new HashSet<int>(pathAtoms.Select(x => x.Id));
             }
         }
 
@@ -244,7 +246,10 @@ namespace SolverGemini.code.logic
                 if (token.IsCancellationRequested) return;
                 var current = job.Agenda.Dequeue();
 
-                if (job.PathAtoms.Contains(FormulaFactory.Negate(current.Formula))) {
+                int negId = FormulaFactory.Negate(current.Formula).Id;
+                bool hasConflict = job.PathAtoms.Contains(FormulaFactory.Negate(current.Formula));
+
+                if (hasConflict) {
                     job.Node.IsClosed = true;
                     ExistsInPath(job.Node, FormulaFactory.Negate(current.Formula), job.LocalFormulas, out int conflictId);
                     job.Node.ClosedBy = new List<int> { current.Number, conflictId };
@@ -361,9 +366,13 @@ namespace SolverGemini.code.logic
             var tf = new TableauFormula(Interlocked.Increment(ref _formulaCounter)-1, f, rule, sources);
             job.Node.Formulas.Add(tf); job.LocalFormulas.Add(tf); job.Agenda.Enqueue(tf); _allDerivedFormulas.Add(tf);
             job.PathAtoms.Add(f);
+            job.PathAtomIds.Add(f.Id);
             pathList.Add(tf);
 
-            if (job.PathAtoms.Contains(FormulaFactory.Negate(f))) {
+            int negId = FormulaFactory.Negate(f).Id;
+            bool hasConflict = job.PathAtoms.Contains(FormulaFactory.Negate(f));
+
+            if (hasConflict) {
                 job.Node.IsClosed = true;
                 ExistsInPath(job.Node, FormulaFactory.Negate(f), job.LocalFormulas, out int conflictId);
                 job.Node.ClosedBy = new List<int> { tf.Number, conflictId };

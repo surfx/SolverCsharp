@@ -15,17 +15,21 @@ namespace SolverGemini.code.logic
         private static StreamWriter? _writer;
         private static BlockingCollection<string> _logQueue = new BlockingCollection<string>(100000);
         private static Task _logTask;
+        public static bool IsSilenced { get; set; } = false;
 
         static Logger()
         {
-            string logsDir = "/mnt/disco_d/projetos/csharp/SolverGemini/logs";
+            // Tenta usar o diretório temporário do sistema para máxima performance (RAM disk no Linux)
+            string tempDir = Path.Combine(Path.GetTempPath(), "SolverGeminiLogs");
+            
             try {
-                if (!Directory.Exists(logsDir)) Directory.CreateDirectory(logsDir);
-                LogPath = Path.Combine(logsDir, $"debug_{DateTime.Now:yyyyMMdd_HHmmss}.log");
+                if (!Directory.Exists(tempDir)) Directory.CreateDirectory(tempDir);
+                LogPath = Path.Combine(tempDir, $"debug_{DateTime.Now:yyyyMMdd_HHmmss}.log");
                 
                 var fs = new FileStream(LogPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite, 4096, FileOptions.WriteThrough);
                 _writer = new StreamWriter(fs, Encoding.UTF8) { AutoFlush = true };
                 _writer.WriteLine($"--- DIAGNÓSTICO {DateTime.Now} ---");
+                _writer.WriteLine($"[SISTEMA] Log iniciado em: {LogPath}");
             } catch { 
                 LogPath = "debug_fallback.log"; 
             }
@@ -55,6 +59,8 @@ namespace SolverGemini.code.logic
 
         private static void Log(string level, string message)
         {
+            if (IsSilenced && (level == "INFO" || level == "DEBUG")) return;
+            
             try
             {
                 string entry = $"[{DateTime.Now:HH:mm:ss.fff}] [{level}] {message}";

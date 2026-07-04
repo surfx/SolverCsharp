@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Text;
+using System.Threading;
 
 namespace SolverGemini.code.models
 {
@@ -34,6 +35,9 @@ namespace SolverGemini.code.models
 
     public class AtomoConector
     {
+        private static int _nextId = 1;
+        public int Id { get; } = Interlocked.Increment(ref _nextId);
+        
         public Atomo? AtomoProp { get; }
         public Conector? ConectorProp { get; }
 

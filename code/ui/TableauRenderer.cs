@@ -1,8 +1,12 @@
-using Cairo;
-using SolverGemini.code.logic;
 using System.Collections.Generic;
 using System;
 using System.Linq;
+using System.Globalization;
+using Avalonia;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using SolverGemini.code.logic;
 
 namespace SolverGemini.code.ui
 {
@@ -10,21 +14,19 @@ namespace SolverGemini.code.ui
     {
         private const double LineHeight = 22;
         private const double BranchPadding = 50;
-        private const double CompactBranchPadding = 10; // Espaçamento menor para bolinhas
+        private const double CompactBranchPadding = 10;
         private const double CompactNodeRadius = 4;
         private const double CompactLineHeight = 15;
-        private const double CompactNodeWidth = 25; // Largura fixa para o modo bolinha
+        private const double CompactNodeWidth = 25;
 
         private bool _isCompact = false;
         public double MinX, MaxX, MinY, MaxY;
-        public const double MaxSurfaceSize = 15000;
 
         public void CalculateLayout(TableauNode root, bool isCompact)
         {
             if (root == null) return;
             _isCompact = isCompact;
 
-            // 1. Calcular Larguras
             var stack = new Stack<TableauNode>();
             var output = new Stack<TableauNode>();
             stack.Push(root);
@@ -46,7 +48,7 @@ namespace SolverGemini.code.ui
                 }
                 else 
                 {
-                    textW = CompactNodeWidth; // Apenas a largura da bolinha
+                    textW = CompactNodeWidth; 
                 }
 
                 if (n.LeftChild == null && n.RightChild == null) n.Width = textW;
@@ -57,7 +59,6 @@ namespace SolverGemini.code.ui
                 }
             }
 
-            // 2. Posicionar Nós
             MinX = 100000; MaxX = -100000; MinY = 0; MaxY = -100000;
             var posStack = new Stack<TableauNode>();
             root.PosX = 0; root.PosY = 20;
@@ -85,138 +86,126 @@ namespace SolverGemini.code.ui
             }
         }
 
-        public void Render(Context cr, TableauNode root, double surfaceWidth, double offsetX, double offsetY, double zoomScale, Gdk.Rectangle? viewport = null)
+        public void RenderToPng(TableauNode root, double width, double height, string path)
         {
-            try {
-                cr.SetSourceRGB(1, 1, 1); cr.Paint();
-                if (root == null) return;
-
-                if (zoomScale <= 0) zoomScale = 0.001;
-
-                cr.Save();
-                cr.Translate(offsetX, offsetY);
-                cr.Scale(zoomScale, zoomScale);
-                cr.SelectFontFace("monospace", FontSlant.Normal, FontWeight.Normal);
-                cr.SetFontSize(12);
-
+            if (root == null) return;
+            
+            // Limitamos a textura para não exceder limites de GPU ou memória
+            int maxDim = 15000;
+            int w = (int)Math.Min(width, maxDim);
+            int h = (int)Math.Min(height, maxDim);
+            
+            // Se a árvore for maior que o limite, nós aplicamos uma escala reduzida para encaixá-la por completo
+            double scale = 1.0;
+            if (width > maxDim || height > maxDim) {
+                scale = Math.Min((double)maxDim / width, (double)maxDim / height);
+            }
+            
+            var pixelSize = new PixelSize(w, h);
+            var dpi = new Vector(96, 96);
+            using var rtb = new RenderTargetBitmap(pixelSize, dpi);
+            using (var ctx = rtb.CreateDrawingContext())
+            {
+                ctx.DrawRectangle(Brushes.White, null, new Rect(0, 0, w, h));
+                
+                // Centralizamos e aplicamos escala caso seja uma árvore muito grande
+                double scaledTreeWidth = (MaxX - MinX) * scale;
+                double offsetX = -(MinX * scale) + (w - scaledTreeWidth) / 2.0;
+                double offsetY = 20 * scale;
+                
+                var matrix = Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(offsetX, offsetY);
+                var transform = ctx.PushTransform(matrix);
+                
                 var stack = new Stack<TableauNode>();
                 stack.Push(root);
                 while (stack.Count > 0) {
                     var n = stack.Pop();
                     if (n == null) continue;
                     
-                    if (viewport.HasValue) {
-                        double sX = (n.PosX * zoomScale) + offsetX;
-                        double sY = (n.PosY * zoomScale) + offsetY;
-                        if (sX < -1000 || sX > viewport.Value.Width + 1000 || sY < -1000 || sY > viewport.Value.Height + 1000) {
-                            if (n.RightChild != null) stack.Push(n.RightChild);
-                            if (n.LeftChild != null) stack.Push(n.LeftChild);
-                            continue;
-                        }
-                    }
-                    DrawSingleNode(cr, n, zoomScale);
+                    DrawSingleNode(ctx, n);
+                    
                     if (n.RightChild != null) stack.Push(n.RightChild);
                     if (n.LeftChild != null) stack.Push(n.LeftChild);
                 }
-                cr.Restore();
-            } catch (Exception ex) {
-                Logger.Error("ERRO DURANTE RENDERIZACAO CAIRO", ex);
+                
+                transform.Dispose();
             }
+            rtb.Save(path);
         }
 
-        private void DrawSingleNode(Context cr, TableauNode node, double zoomScale)
+        private void DrawSingleNode(DrawingContext cr, TableauNode node)
         {
             if (node == null) return;
             
+            var pen = new Pen(Brushes.Gray, 1.0);
+            
             if (_isCompact) {
-                if (node.IsClosed) cr.SetSourceRGB(0, 0.6, 0);
-                else if (node.LeftChild == null) cr.SetSourceRGB(0.8, 0, 0);
-                else cr.SetSourceRGB(0.5, 0.5, 0.5);
+                IBrush brush = Brushes.Gray;
+                if (node.IsClosed) brush = Brushes.DarkGreen;
+                else if (node.LeftChild == null) brush = Brushes.DarkRed;
                 
                 double cy = node.PosY + 5;
                 int count = Math.Max(1, node.Formulas?.Count ?? 0);
                 for (int i = 0; i < count; i++) {
-                    cr.Arc(node.PosX, cy, CompactNodeRadius, 0, 2 * Math.PI);
-                    cr.Fill();
+                    cr.DrawEllipse(brush, null, new Point(node.PosX, cy), CompactNodeRadius, CompactNodeRadius);
                     cy += CompactLineHeight;
                 }
             } else {
                 double cy = node.PosY;
-                cr.SetSourceRGB(0, 0, 0);
                 
-                if (node.Formulas == null || node.Formulas.Count == 0) return;
-
-                var validFormulas = node.Formulas.Where(f => f?.Formula != null).ToList();
-                if (validFormulas.Count == 0) return;
-
-                double maxFWidth = validFormulas.Max(f => (f.Formula.ToString()?.Length ?? 0) * 8.5);
-                
-                foreach (var f in validFormulas) {
-                    if (f?.Formula == null) continue;
-                    string fText = f.Formula.ToString() ?? "";
-                    string nText = $"{f.Number}:";
-                    
-                    double fWidth = fText.Length * 8.5;
-                    cr.MoveTo(node.PosX - (fWidth / 2), cy + 15);
-                    cr.ShowText(fText);
-                    
-                    double numberColRight = node.PosX - (maxFWidth / 2) - 15;
-                    double nWidth = nText.Length * 8.5;
-                    cr.MoveTo(numberColRight - nWidth, cy + 15);
-                    cr.ShowText(nText);
-                    
-                    cy += LineHeight;
+                if (node.Formulas != null && node.Formulas.Count > 0) {
+                    var validFormulas = node.Formulas.Where(f => f?.Formula != null).ToList();
+                    if (validFormulas.Count > 0) {
+                        double maxFWidth = validFormulas.Max(f => (f.Formula.ToString()?.Length ?? 0) * 8.5);
+                        var typeface = new Typeface("Courier New", FontStyle.Normal, FontWeight.Normal);
+                        
+                        foreach (var f in validFormulas) {
+                            if (f?.Formula == null) continue;
+                            string fText = f.Formula.ToString() ?? "";
+                            string nText = $"{f.Number}:";
+                            
+                            double fWidth = fText.Length * 8.5;
+                            var formattedFText = new FormattedText(fText, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 12, Brushes.Black);
+                            cr.DrawText(formattedFText, new Point(node.PosX - (fWidth / 2), cy));
+                            
+                            double numberColRight = node.PosX - (maxFWidth / 2) - 15;
+                            double nWidth = nText.Length * 8.5;
+                            var formattedNText = new FormattedText(nText, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 12, Brushes.Black);
+                            cr.DrawText(formattedNText, new Point(numberColRight - nWidth, cy));
+                            
+                            cy += LineHeight;
+                        }
+                    }
                 }
             }
 
             if (node.LeftChild != null && node.RightChild != null) {
-                cr.SetSourceRGB(0.3, 0.3, 0.3);
-                cr.LineWidth = 1.0 / (zoomScale > 0 ? zoomScale : 1.0);
-                cr.MoveTo(node.PosX, node.PosY + node.Height);
-                cr.LineTo(node.LeftChild.PosX, node.LeftChild.PosY);
-                cr.Stroke();
-                cr.MoveTo(node.PosX, node.PosY + node.Height);
-                cr.LineTo(node.RightChild.PosX, node.RightChild.PosY);
-                cr.Stroke();
+                cr.DrawLine(pen, new Point(node.PosX, node.PosY + node.Height), new Point(node.LeftChild.PosX, node.LeftChild.PosY));
+                cr.DrawLine(pen, new Point(node.PosX, node.PosY + node.Height), new Point(node.RightChild.PosX, node.RightChild.PosY));
 
                 if (node.LeftChild.RuleApplied == "PB") {
-                    cr.SetSourceRGB(0.2, 0.2, 0.8);
                     string pbLabel = "PB";
                     if (node.LeftChild.SourceFormulaNumbers != null && node.LeftChild.SourceFormulaNumbers.Count > 0)
                         pbLabel += $" ({string.Join(", ", node.LeftChild.SourceFormulaNumbers)})";
                     
-                    cr.MoveTo(node.PosX - (pbLabel.Length * 3.5), node.PosY + node.Height + 25);
-                    cr.ShowText(pbLabel);
+                    var typeface = new Typeface("Courier New", FontStyle.Normal, FontWeight.Normal);
+                    var formattedText = new FormattedText(pbLabel, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 12, Brushes.DarkBlue);
+                    cr.DrawText(formattedText, new Point(node.PosX - (pbLabel.Length * 3.5), node.PosY + node.Height + 10));
                 }
             } else {
+                var typeface = new Typeface("Courier New", FontStyle.Normal, FontWeight.Normal);
                 if (node.IsClosed) {
-                    cr.SetSourceRGB(0, 0.6, 0);
                     string label = "[X]";
                     if (node.ClosedBy != null && node.ClosedBy.Count >= 2)
                         label += $" ({node.ClosedBy[0]}, {node.ClosedBy[1]})";
                     
-                    cr.MoveTo(node.PosX - (label.Length * 4.25), node.PosY + node.Height + 25);
-                    cr.ShowText(label);
+                    var formattedText = new FormattedText(label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 12, Brushes.DarkGreen);
+                    cr.DrawText(formattedText, new Point(node.PosX - (label.Length * 4.25), node.PosY + node.Height + 10));
                 } else if (node.LeftChild == null) {
-                    cr.SetSourceRGB(0.8, 0, 0);
-                    cr.MoveTo(node.PosX - (8 * 4.25), node.PosY + node.Height + 25);
-                    cr.ShowText("[ABERTO]");
+                    var formattedText = new FormattedText("[ABERTO]", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 12, Brushes.DarkRed);
+                    cr.DrawText(formattedText, new Point(node.PosX - (8 * 4.25), node.PosY + node.Height + 10));
                 }
             }
-        }
-
-        public int CountBifurcations(TableauNode node)
-        {
-            if (node == null) return 0;
-            int count = 0;
-            var s = new Stack<TableauNode>(); s.Push(node);
-            while (s.Count > 0) {
-                var n = s.Pop();
-                if (n == null) continue;
-                if (n.LeftChild != null) { count++; s.Push(n.LeftChild); }
-                if (n.RightChild != null) { s.Push(n.RightChild); }
-            }
-            return count;
         }
     }
 }

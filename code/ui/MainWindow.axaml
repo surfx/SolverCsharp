@@ -1,0 +1,48 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="SolverGemini.code.ui.MainWindow"
+        Title="SolverGemini - Tableaux KE"
+        Width="1000" Height="900"
+        WindowStartupLocation="CenterScreen"
+        Closed="Window_Closed">
+    <Grid RowDefinitions="*,Auto,Auto">
+        <Grid Grid.Row="0" RowDefinitions="Auto,*">
+            <DockPanel Grid.Row="0" Margin="10">
+                <TextBlock Text="Insira as fórmulas (uma por linha):" DockPanel.Dock="Top" Margin="0,0,0,5" />
+                <TextBox x:Name="InputTextBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="150" MaxHeight="300" />
+            </DockPanel>
+
+            <Border Grid.Row="1" Background="#202020" ClipToBounds="True" x:Name="DrawPanel"
+                   PointerPressed="DrawingArea_PointerPressed" 
+                   PointerReleased="DrawingArea_PointerReleased" 
+                   PointerMoved="DrawingArea_PointerMoved" 
+                   PointerWheelChanged="DrawingArea_PointerWheelChanged">
+                <Canvas>
+                    <Image x:Name="TreeImage" Stretch="None" RenderTransformOrigin="0,0">
+                    </Image>
+                </Canvas>
+            </Border>
+        </Grid>
+
+        <StackPanel Grid.Row="1" Margin="10" Spacing="5">
+            <TextBlock x:Name="StatusLabel" Text="Pronto" />
+            
+            <StackPanel Orientation="Horizontal" Spacing="10">
+                <CheckBox x:Name="ChkStopOnSat" Content="Stop-on-SAT" />
+                <CheckBox x:Name="ChkNoLogs" Content="No logs" />
+                <TextBlock Text="Zoom:" VerticalAlignment="Center" />
+                <Slider x:Name="ZoomSlider" Minimum="0.05" Maximum="5.0" Value="1.0" Width="150" ValueChanged="ZoomSlider_ValueChanged" />
+                <Button x:Name="BtnCenter" Content="Centralizar" Click="BtnCenter_Click" />
+            </StackPanel>
+
+            <ProgressBar x:Name="ProgressBar" IsIndeterminate="False" Minimum="0" Maximum="1" />
+        </StackPanel>
+        
+        <Grid Grid.Row="2" ColumnDefinitions="Auto,*,*,*" Margin="10,0,10,10">
+            <Button x:Name="BtnOpen" Grid.Column="0" Content="..." Click="BtnOpen_Click" Margin="0,0,5,0" />
+            <Button x:Name="BtnApply" Grid.Column="1" Content="Aplicar Regras" Click="BtnApply_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,0,5,0" />
+            <Button x:Name="BtnCancel" Grid.Column="2" Content="Cancelar" Click="BtnCancel_Click" IsEnabled="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,0,5,0" />
+            <Button x:Name="BtnSave" Grid.Column="3" Content="Salvar Árvore" Click="BtnSave_Click" IsEnabled="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+        </Grid>
+    </Grid>
+</Window>

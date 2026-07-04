@@ -1,6 +1,6 @@
 using System;
 using System.Threading.Tasks;
-using Gtk;
+using Avalonia.Threading;
 
 namespace SolverGemini.code.logic
 {
@@ -21,10 +21,8 @@ namespace SolverGemini.code.logic
                 try { action(); } catch(Exception ex) { Logger.Error("InvokeAux: Erro na UI Thread", ex); }
             }
             else {
-                // GLib.Idle.Add é mais estável que Application.Invoke em alguns drivers de Linux
-                GLib.Idle.Add(() => {
-                    try { action(); } catch(Exception ex) { Logger.Error("InvokeAux: Erro no Idle Task", ex); }
-                    return false;
+                Dispatcher.UIThread.Post(() => {
+                    try { action(); } catch(Exception ex) { Logger.Error("InvokeAux: Erro no Dispatcher", ex); }
                 });
             }
         }
@@ -35,18 +33,14 @@ namespace SolverGemini.code.logic
                 try { action(); } catch(Exception ex) { Logger.Error("InvokeAux: Erro na UI Thread (Async)", ex); }
             }
             else {
-                var tcs = new TaskCompletionSource<bool>();
-                GLib.Idle.Add(() => {
+                await Dispatcher.UIThread.InvokeAsync(() => {
                     try {
                         action();
-                        tcs.SetResult(true);
                     } catch (Exception ex) {
-                        Logger.Error("InvokeAux: Erro no Idle Task (Async)", ex);
-                        tcs.SetException(ex);
+                        Logger.Error("InvokeAux: Erro no Dispatcher (Async)", ex);
+                        throw;
                     }
-                    return false;
                 });
-                await tcs.Task;
             }
         }
     }

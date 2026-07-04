@@ -7,6 +7,7 @@ using System.Threading;
 using SolverGemini.code.logic;
 using SolverGemini.code.parser;
 using SolverGemini.code.ui;
+using Avalonia;
 
 namespace SolverGemini
 {
@@ -37,18 +38,22 @@ namespace SolverGemini
                     var positionalArgs = args.Where(a => !a.StartsWith("--")).ToList();
                     if (positionalArgs.Count >= 2) RunCliMode(positionalArgs[0], positionalArgs[1], stopOnSat, args.Contains("--no-tree")).Wait();
                 } else {
-                    // Interface Visual: GPU desativada para evitar conflito com Cairo/GTK no Linux
-                    RunGuiMode();
+                    RunGuiMode(args);
                 }
             } catch (Exception ex) { Logger.Error("FATAL", ex); }
             finally { Logger.Shutdown(); GpuAcceleration.Shutdown(); }
         }
 
-        private static void RunGuiMode() {
-            Gtk.Application.Init();
-            new MainWindow();
-            Gtk.Application.Run();
+        private static void RunGuiMode(string[] args) {
+            BuildAvaloniaApp()
+                .StartWithClassicDesktopLifetime(args);
         }
+
+        public static AppBuilder BuildAvaloniaApp()
+            => AppBuilder.Configure<App>()
+                .UsePlatformDetect()
+                .WithInterFont()
+                .LogToTrace();
 
         private static async Task RunCliMode(string inputFile, string outputDir, bool stopOnSat, bool noTree) {
             Console.WriteLine("=== CLI MODE ===");

@@ -5,5 +5,4 @@ P11
 P21
 
 # Restrições de colisão
-# Casa 1
 ¬(P11 ˄ P21)

@@ -1,0 +1,27 @@
+# Sequência de Fibonacci Lógica (N=15)
+# F(n) <-> (F(n-1) ^ F(n-2))
+# Esperado: INCONSISTENTE
+
+F15 ↔ (F14 ˄ F13)
+F14 ↔ (F13 ˄ F12)
+F13 ↔ (F12 ˄ F11)
+F12 ↔ (F11 ˄ F10)
+F11 ↔ (F10 ˄ F9)
+F10 ↔ (F9 ˄ F8)
+F9 ↔ (F8 ˄ F7)
+F8 ↔ (F7 ˄ F6)
+F7 ↔ (F6 ˄ F5)
+F6 ↔ (F5 ˄ F4)
+F5 ↔ (F4 ˄ F3)
+F4 ↔ (F3 ˄ F2)
+F3 ↔ (F2 ˄ F1)
+F2 ↔ (F1 ˄ F0)
+
+# Disjunções para forçar PB
+F1 ˅ G1
+F0 ˅ G0
+G1 ˅ H1
+G0 ˅ H0
+F15
+¬H1
+¬H0

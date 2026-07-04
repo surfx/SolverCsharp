@@ -50,7 +50,9 @@ namespace SolverGemini.code.logic
             while (cur != null) { stack.Push(cur); cur = cur.Parent; }
             while (stack.Count > 0) {
                 var n = stack.Pop();
-                foreach (var f in n.Formulas) yield return f;
+                if (n.Formulas != null) {
+                    foreach (var f in n.Formulas) yield return f;
+                }
             }
         }
     }

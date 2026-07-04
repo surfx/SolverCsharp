@@ -29,8 +29,9 @@ if [ $# -ge 2 ]; then
     # MODO CLI
     INPUT_FILE=$1
     OUTPUT_DIR=$2
+    shift 2
     echo "Executando em Modo CLI..."
-    $EXE "$INPUT_FILE" "$OUTPUT_DIR"
+    $EXE "$INPUT_FILE" "$OUTPUT_DIR" "$@"
 else
     # MODO GUI
     echo "Executando em Modo GUI..."

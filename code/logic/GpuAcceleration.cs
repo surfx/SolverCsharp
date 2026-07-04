@@ -47,5 +47,52 @@ namespace SolverGemini.code.logic
             _accelerator?.Dispose();
             _context?.Dispose();
         }
+
+        public struct GpuMetrics
+        {
+            public string Name;
+            public double TotalMemoryMb;
+            public double UsedMemoryMb;
+            public double FreeMemoryMb;
+            public double Utilization;
+            public bool Success;
+        }
+
+        public static GpuMetrics GetGpuMetrics()
+        {
+            if (!IsAvailable) return new GpuMetrics { Success = false };
+            
+            try
+            {
+                var psi = new System.Diagnostics.ProcessStartInfo("nvidia-smi", "--query-gpu=name,memory.total,memory.used,memory.free,utilization.gpu --format=csv,noheader,nounits")
+                {
+                    RedirectStandardOutput = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+
+                using var process = System.Diagnostics.Process.Start(psi);
+                if (process == null) return new GpuMetrics { Success = false };
+
+                string output = process.StandardOutput.ReadToEnd();
+                process.WaitForExit();
+
+                var parts = output.Split(',').Select(p => p.Trim()).ToList();
+                if (parts.Count >= 5)
+                {
+                    return new GpuMetrics
+                    {
+                        Name = parts[0],
+                        TotalMemoryMb = double.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture),
+                        UsedMemoryMb = double.Parse(parts[2], System.Globalization.CultureInfo.InvariantCulture),
+                        FreeMemoryMb = double.Parse(parts[3], System.Globalization.CultureInfo.InvariantCulture),
+                        Utilization = double.Parse(parts[4], System.Globalization.CultureInfo.InvariantCulture),
+                        Success = true
+                    };
+                }
+            }
+            catch {}
+            return new GpuMetrics { Name = _accelerator?.Name ?? "NVIDIA GPU", Success = true };
+        }
     }
 }

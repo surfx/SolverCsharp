@@ -1,15 +1,22 @@
-# Sequência de Fibonacci Lógica (Crescimento Rápido)
+# Sequência de Fibonacci Lógica (N=10)
 # F(n) <-> (F(n-1) ^ F(n-2))
+# Esperado: INCONSISTENTE
+
+F10 ↔ (F9 ˄ F8)
+F9 ↔ (F8 ˄ F7)
+F8 ↔ (F7 ˄ F6)
+F7 ↔ (F6 ˄ F5)
+F6 ↔ (F5 ˄ F4)
 F5 ↔ (F4 ˄ F3)
 F4 ↔ (F3 ˄ F2)
 F3 ↔ (F2 ˄ F1)
 F2 ↔ (F1 ˄ F0)
+
 # Disjunções para forçar PB
 F1 ˅ G1
 F0 ˅ G0
 G1 ˅ H1
 G0 ˅ H0
-F5
+F10
 ¬H1
 ¬H0
-# Resultado esperado: Uma árvore densa com muitas interconexões.

@@ -1,7 +1,6 @@
 # Pigeonhole Principle (6 pombos, 5 casas)
-# Teste de Estresse Extremo para Tableau sem Heurísticas Fortes.
+# Esperado: INCONSISTENTE
 
-# Pombos
 P11 ˅ P12 ˅ P13 ˅ P14 ˅ P15
 P21 ˅ P22 ˅ P23 ˅ P24 ˅ P25
 P31 ˅ P32 ˅ P33 ˅ P34 ˅ P35
@@ -9,8 +8,7 @@ P41 ˅ P42 ˅ P43 ˅ P44 ˅ P45
 P51 ˅ P52 ˅ P53 ˅ P54 ˅ P55
 P61 ˅ P62 ˅ P63 ˅ P64 ˅ P65
 
-# Restrições de colisão para as 5 casas
-# Casa 1
+# Restrições de colisão
 ¬(P11 ˄ P21)
 ¬(P11 ˄ P31)
 ¬(P11 ˄ P41)
@@ -26,8 +24,6 @@ P61 ˅ P62 ˅ P63 ˅ P64 ˅ P65
 ¬(P41 ˄ P51)
 ¬(P41 ˄ P61)
 ¬(P51 ˄ P61)
-
-# Casa 2
 ¬(P12 ˄ P22)
 ¬(P12 ˄ P32)
 ¬(P12 ˄ P42)
@@ -43,8 +39,6 @@ P61 ˅ P62 ˅ P63 ˅ P64 ˅ P65
 ¬(P42 ˄ P52)
 ¬(P42 ˄ P62)
 ¬(P52 ˄ P62)
-
-# Casa 3
 ¬(P13 ˄ P23)
 ¬(P13 ˄ P33)
 ¬(P13 ˄ P43)
@@ -60,8 +54,6 @@ P61 ˅ P62 ˅ P63 ˅ P64 ˅ P65
 ¬(P43 ˄ P53)
 ¬(P43 ˄ P63)
 ¬(P53 ˄ P63)
-
-# Casa 4
 ¬(P14 ˄ P24)
 ¬(P14 ˄ P34)
 ¬(P14 ˄ P44)
@@ -77,8 +69,6 @@ P61 ˅ P62 ˅ P63 ˅ P64 ˅ P65
 ¬(P44 ˄ P54)
 ¬(P44 ˄ P64)
 ¬(P54 ˄ P64)
-
-# Casa 5
 ¬(P15 ˄ P25)
 ¬(P15 ˄ P35)
 ¬(P15 ˄ P45)

@@ -1,16 +1,14 @@
-# Pigeonhole Principle Simplificado (3 pombos, 2 casas)
-# Tenta colocar 3 pombos em 2 casas de forma que nenhum divida a mesma casa.
-# Isso gera uma árvore complexa que deve fechar (é uma contradição).
-# P11 = Pombo 1 na Casa 1, etc.
-# Cada pombo deve estar em pelo menos uma casa:
+# Pigeonhole Principle (3 pombos, 2 casas)
+# Esperado: INCONSISTENTE
+
 P11 ˅ P12
 P21 ˅ P22
 P31 ˅ P32
-# Nenhum par de pombos na mesma casa:
+
+# Restrições de colisão
 ¬(P11 ˄ P21)
 ¬(P11 ˄ P31)
 ¬(P21 ˄ P31)
 ¬(P12 ˄ P22)
 ¬(P12 ˄ P32)
 ¬(P22 ˄ P32)
-# Resultado esperado: Fechado com múltiplas bifurcações.

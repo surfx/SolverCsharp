@@ -7,7 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System;
 using System.IO;
-using System.Collections.Generic;
+using System.Linq;
 
 namespace SolverGemini.code.ui
 {
@@ -15,20 +15,8 @@ namespace SolverGemini.code.ui
     {
         private TextView _inputTextView;
         private DrawingArea _drawingArea;
-        private TableauSolver.SolverResult? _lastResult;
         private TableauRenderer _renderer;
-        private readonly object _drawLock = new object();
-        private ImageSurface? _cachedSurface;
         
-        // Panning e Zoom
-        private double _panX = 0;
-        private double _panY = 0;
-        private double _zoomScale = 1.0;
-        private bool _isDragging = false;
-        private double _lastMouseX = 0;
-        private double _lastMouseY = 0;
-
-        // UI Components
         private Button _btnOpen;
         private Button _btnApply;
         private Button _btnSave;
@@ -39,390 +27,246 @@ namespace SolverGemini.code.ui
         private Button _btnCenter;
         private CheckButton _chkStopOnSat;
         private CheckButton _chkNoLogs;
-        private ScrolledWindow _drawingScrolled;
         
         private CancellationTokenSource? _cts;
+        private volatile int _currentBifs = 0;
+        private string _tempDirPath;
+        
+        private Gdk.Pixbuf? _treePixbuf;
+        private double _panX = 0;
+        private double _panY = 0;
+        private double _zoomScale = 1.0;
+        private bool _isDragging = false;
+        private double _lastMouseX = 0;
+        private double _lastMouseY = 0;
 
         public MainWindow() : base("SolverGemini - Tableaux KE")
         {
-            Logger.Info("Iniciando SolverGemini...");
+            InvokeAux.Initialize();
+            Logger.Info("MainWindow: Montando interface estável...");
+            
+            _tempDirPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "tmp_imagens");
+            PrepareTempDir();
+
             SetDefaultSize(1000, 900);
             SetPosition(WindowPosition.Center);
-            DeleteEvent += (o, e) => Application.Quit();
+            DeleteEvent += (o, e) => {
+                CleanupTempDir();
+                Logger.Shutdown();
+                Application.Quit();
+            };
 
-            Box mainVBox = new Box(Orientation.Vertical, 5);
-            mainVBox.BorderWidth = 10;
-
+            Box mainVBox = new Box(Orientation.Vertical, 5) { BorderWidth = 10 };
             Paned vPaned = new Paned(Orientation.Vertical);
 
-            // Área superior: Entrada de Fórmulas
+            // TOP: INPUT
             Box inputVBox = new Box(Orientation.Vertical, 2);
-            Label inputLabel = new Label("Insira as fórmulas (uma por linha):");
-            inputLabel.Xalign = 0;
+            Label inputLabel = new Label("Insira as fórmulas (uma por linha):") { Xalign = 0 };
             inputVBox.PackStart(inputLabel, false, false, 2);
-
-            _inputTextView = new TextView();
-            _inputTextView.WrapMode = WrapMode.Word;
+            _inputTextView = new TextView { WrapMode = WrapMode.Word };
             ScrolledWindow inputScrolled = new ScrolledWindow();
             inputScrolled.Add(_inputTextView);
             inputScrolled.MinContentHeight = 300; 
             inputVBox.PackStart(inputScrolled, true, true, 0);
-            
             vPaned.Pack1(inputVBox, true, false);
 
-            // Área inferior: Árvore
-            Box drawingVBox = new Box(Orientation.Vertical, 2);
+            // BOTTOM: GRAPH (DRAWING AREA)
             _drawingArea = new DrawingArea();
             _drawingArea.Drawn += OnDrawingAreaDrawn;
             _drawingArea.Events |= Gdk.EventMask.ButtonPressMask | Gdk.EventMask.ButtonReleaseMask | Gdk.EventMask.PointerMotionMask | Gdk.EventMask.ScrollMask;
-            _drawingArea.ButtonPressEvent += OnDrawingAreaButtonPress;
-            _drawingArea.ButtonReleaseEvent += OnDrawingAreaButtonRelease;
-            _drawingArea.MotionNotifyEvent += OnDrawingAreaMotionNotify;
-            _drawingArea.ScrollEvent += OnDrawingAreaScroll;
             
-            _drawingScrolled = new ScrolledWindow();
-            _drawingScrolled.Add(_drawingArea);
-            _drawingScrolled.MinContentHeight = 200;
-            drawingVBox.PackStart(_drawingScrolled, true, true, 0);
+            _drawingArea.ButtonPressEvent += (o, a) => { 
+                if(a.Event.Button == 1) { 
+                    _isDragging = true; 
+                    _lastMouseX = a.Event.X; 
+                    _lastMouseY = a.Event.Y; 
+                } 
+            };
+            _drawingArea.ButtonReleaseEvent += (o, a) => _isDragging = false;
 
-            vPaned.Pack2(drawingVBox, true, true);
+            _drawingArea.MotionNotifyEvent += (o, a) => { 
+                if(_isDragging) { 
+                    _panX -= (a.Event.X - _lastMouseX); 
+                    _panY -= (a.Event.Y - _lastMouseY); 
+                    _lastMouseX = a.Event.X; 
+                    _lastMouseY = a.Event.Y; 
+                    _drawingArea.QueueDraw(); 
+                } 
+            };
+
+            _drawingArea.ScrollEvent += (o, a) => { 
+                if(a.Event.Direction == Gdk.ScrollDirection.Up) _zoomScale *= 1.1; 
+                else _zoomScale /= 1.1; 
+                _zoomScale = Math.Clamp(_zoomScale, 0.01, 20.0); 
+                _zoomSlider.Value = _zoomScale; 
+                _drawingArea.QueueDraw(); 
+            };
+
+            ScrolledWindow drawingScrolled = new ScrolledWindow();
+            drawingScrolled.Child = _drawingArea;
+            vPaned.Pack2(drawingScrolled, true, true);
             mainVBox.PackStart(vPaned, true, true, 0);
 
-            // Progress Area
-            _statusLabel = new Label("Pronto");
-            _statusLabel.Xalign = 0;
+            _statusLabel = new Label("Pronto") { Xalign = 0 };
             mainVBox.PackStart(_statusLabel, false, false, 2);
 
-            // Control Box (SAT Checkbox + Zoom Slider)
+            // CONTROLES
             Box controlBox = new Box(Orientation.Horizontal, 10);
-            
-            _chkStopOnSat = new CheckButton("Stop-on-SAT");
-            _chkStopOnSat.TooltipText = "Para a execução assim que encontrar o primeiro ramo consistente (aberto).";
-            controlBox.PackStart(_chkStopOnSat, false, false, 5);
-
-            _chkNoLogs = new CheckButton("No logs");
-            _chkNoLogs.Active = true; 
-            _chkNoLogs.TooltipText = "Desativa logs massivos de diagnóstico para performance máxima.";
-            controlBox.PackStart(_chkNoLogs, false, false, 5);
-
+            _chkStopOnSat = new CheckButton("Stop-on-SAT"); controlBox.PackStart(_chkStopOnSat, false, false, 5);
+            _chkNoLogs = new CheckButton("No logs"); controlBox.PackStart(_chkNoLogs, false, false, 5);
             controlBox.PackStart(new Label("Zoom:"), false, false, 5);
-            _zoomSlider = new Scale(Orientation.Horizontal, 0.01, 2.0, 0.01);
-            _zoomSlider.Value = 1.0;
-            _zoomSlider.ValueChanged += OnZoomSliderChanged;
+            _zoomSlider = new Scale(Orientation.Horizontal, 0.05, 5.0, 0.05) { Value = 1.0 };
+            _zoomSlider.ValueChanged += (s, e) => { _zoomScale = _zoomSlider.Value; _drawingArea.QueueDraw(); };
             controlBox.PackStart(_zoomSlider, true, true, 5);
-
             _btnCenter = new Button("Centralizar");
-            _btnCenter.TooltipText = "Reseta o zoom para 100% e centraliza a árvore no topo.";
             _btnCenter.Clicked += (s, e) => ResetView();
             controlBox.PackStart(_btnCenter, false, false, 5);
-            
             mainVBox.PackStart(controlBox, false, false, 2);
 
             _progressBar = new ProgressBar();
             mainVBox.PackStart(_progressBar, false, false, 2);
 
-            // Buttons Area
+            // BUTTONS
             Box buttonBox = new Box(Orientation.Horizontal, 5);
+            _btnOpen = new Button("..."); _btnOpen.Clicked += OnBtnOpenClicked;
+            _btnApply = new Button("Aplicar Regras"); _btnApply.Clicked += OnBtnApplyClicked;
+            _btnSave = new Button("Salvar Árvore"); _btnSave.Clicked += OnBtnSaveClicked; _btnSave.Sensitive = false;
+            _btnCancel = new Button("Cancelar"); _btnCancel.Clicked += (s, e) => _cts?.Cancel(); _btnCancel.Sensitive = false;
             
-            _btnOpen = new Button("...");
-            _btnOpen.TooltipText = "Abrir arquivo de fórmulas";
-            _btnOpen.Clicked += OnBtnOpenClicked;
-            
-            _btnApply = new Button("Aplicar Regras");
-            _btnApply.Clicked += OnBtnApplyClicked;
-            
-            _btnSave = new Button("Salvar Árvore");
-            _btnSave.Sensitive = false;
-            _btnSave.Clicked += OnBtnSaveClicked;
-
-            _btnCancel = new Button("Cancelar");
-            _btnCancel.Sensitive = false;
-            _btnCancel.Clicked += OnBtnCancelClicked;
-
             buttonBox.PackStart(_btnOpen, false, false, 2);
             buttonBox.PackStart(_btnApply, true, true, 2);
             buttonBox.PackStart(_btnCancel, true, true, 2);
             buttonBox.PackStart(_btnSave, true, true, 2);
-            
             mainVBox.PackStart(buttonBox, false, false, 5);
 
-            Add(mainVBox);
-            _renderer = new TableauRenderer();
-            ShowAll();
-            vPaned.Position = 300;
-        }
+            Add(mainVBox); _renderer = new TableauRenderer(); ShowAll(); vPaned.Position = 300;
 
-        private void SetUiState(bool processing)
-        {
-            _btnApply.Sensitive = !processing;
-            _btnOpen.Sensitive = !processing;
-            _btnCancel.Sensitive = processing;
-            _chkStopOnSat.Sensitive = !processing;
-            _chkNoLogs.Sensitive = !processing;
-            _btnSave.Sensitive = !processing && _lastResult != null;
-            _inputTextView.Sensitive = !processing;
-        }
-
-        private void OnDrawingAreaButtonPress(object o, ButtonPressEventArgs args)
-        {
-            if (args.Event.Button == 1)
-            {
-                _isDragging = true;
-                _lastMouseX = args.Event.X;
-                _lastMouseY = args.Event.Y;
-                _drawingArea.Window.Cursor = new Gdk.Cursor(Gdk.Display.Default, Gdk.CursorType.Fleur);
-            }
-        }
-
-        private void OnDrawingAreaButtonRelease(object o, ButtonReleaseEventArgs args)
-        {
-            if (args.Event.Button == 1)
-            {
-                _isDragging = false;
-                _drawingArea.Window.Cursor = null;
-            }
-        }
-
-        private void OnDrawingAreaMotionNotify(object o, MotionNotifyEventArgs args)
-        {
-            if (_isDragging)
-            {
-                double dx = args.Event.X - _lastMouseX;
-                double dy = args.Event.Y - _lastMouseY;
-                
-                // Arraste intuitivo
-                _panX -= dx / _zoomScale;
-                _panY -= dy / _zoomScale;
-                
-                _lastMouseX = args.Event.X;
-                _lastMouseY = args.Event.Y;
-                _drawingArea.QueueDraw();
-            }
-        }
-
-        private void OnDrawingAreaScroll(object o, ScrollEventArgs args)
-        {
-            double zoomFactor = 1.1;
-            double oldZoom = _zoomScale;
-            if (args.Event.Direction == Gdk.ScrollDirection.Up) _zoomScale *= zoomFactor;
-            else if (args.Event.Direction == Gdk.ScrollDirection.Down) _zoomScale /= zoomFactor;
-            
-            _zoomScale = Math.Clamp(_zoomScale, 0.01, 2.0);
-            _zoomSlider.Value = _zoomScale;
-
-            double mouseX = args.Event.X;
-            double mouseY = args.Event.Y;
-            double centerW = _drawingArea.AllocatedWidth / 2.0;
-            double centerH = 40; 
-
-            _panX += (mouseX - centerW) * (1.0 / oldZoom - 1.0 / _zoomScale);
-            _panY += (mouseY - centerH) * (1.0 / oldZoom - 1.0 / _zoomScale);
-
-            UpdateCache();
-            _drawingArea.QueueDraw();
-        }
-
-        private void OnZoomSliderChanged(object? sender, EventArgs e)
-        {
-            if (Math.Abs(_zoomScale - _zoomSlider.Value) > 0.001)
-            {
-                _zoomScale = _zoomSlider.Value;
-                UpdateCache();
-                _drawingArea.QueueDraw();
-            }
-        }
-
-        private void ResetView()
-        {
-            _zoomScale = 1.0;
-            _zoomSlider.Value = 1.0;
-            
-            if (_lastResult?.Root != null)
-            {
-                // PanX e PanY agora representam a coordenada LÓGICA central da árvore
-                _panX = (_renderer.MinX + _renderer.MaxX) / 2.0;
-                _panY = _renderer.MinY;
-
-                if (_drawingScrolled.Hadjustment != null) _drawingScrolled.Hadjustment.Value = 0;
-                if (_drawingScrolled.Vadjustment != null) _drawingScrolled.Vadjustment.Value = 0;
-            }
-            _drawingArea.QueueDraw();
-        }
-
-        private void UpdateCache()
-        {
-            lock (_drawLock)
-            {
-                try {
-                    _cachedSurface?.Dispose();
-                    _cachedSurface = null;
-                    if (_lastResult?.Root == null) return;
-
-                    // Se a árvore for MUITO grande, não usamos cache (o modo compacto de bolinhas já é rápido o suficiente)
-                    double treeW = _renderer.MaxX - _renderer.MinX;
-                    double treeH = _renderer.MaxY - _renderer.MinY;
-                    
-                    if (treeW > 5000 || treeH > 5000) return; 
-
-                    double margin = 100;
-                    double w = (treeW + margin * 2) * _zoomScale;
-                    double h = (treeH + margin * 2) * _zoomScale;
-
-                    if (w > 8000 || h > 8000) return; // Segurança contra crash
-
-                    _cachedSurface = new ImageSurface(Format.Argb32, (int)Math.Ceiling(w), (int)Math.Ceiling(h));
-                    using (var cr = new Context(_cachedSurface))
-                    {
-                        double offX = (-_renderer.MinX + margin) * _zoomScale;
-                        double offY = margin * _zoomScale;
-                        _renderer.Render(cr, _lastResult.Root, w, offX, offY, _zoomScale, null);
-                    }
-                } catch {
-                    _cachedSurface = null;
+            GLib.Timeout.Add(250, () => {
+                if (_cts != null) {
+                    InvokeAux.Access(() => { _progressBar.Pulse(); _statusLabel.Text = $"Processando... {_currentBifs} bifurcações"; });
                 }
-            }
+                return true;
+            });
         }
 
         private void OnDrawingAreaDrawn(object o, DrawnArgs args)
         {
-            lock (_drawLock)
-            {
-                var cr = args.Cr;
-                cr.SetSourceRGB(1, 1, 1);
-                cr.Paint();
+            var cr = args.Cr;
+            var alloc = _drawingArea.Allocation;
+            cr.SetSourceRGB(1, 1, 1); cr.Paint();
+            
+            if (_treePixbuf == null) return;
 
-                if (_lastResult?.Root == null) return;
+            cr.Save();
+            // Ordem: Translate para o centro -> Aplicar Panning -> Escalonar
+            cr.Translate(alloc.Width / 2.0 - _panX, 10 - _panY);
+            cr.Scale(_zoomScale, _zoomScale);
+            
+            // Desenha o pixbuf centralizado horizontalmente no ponto de origem
+            Gdk.CairoHelper.SetSourcePixbuf(cr, _treePixbuf, -_treePixbuf.Width / 2.0, 0);
+            cr.Paint();
+            cr.Restore();
+        }
 
-                var alloc = _drawingArea.Allocation;
-                double screenCenterX = alloc.Width / 2.0;
-                double screenTopY = 40;
+        private void ResetView()
+        {
+            _zoomScale = 1.0; 
+            _zoomSlider.Value = 1.0;
+            _panX = 0; 
+            _panY = 0;
+            _drawingArea.QueueDraw();
+        }
 
-                if (_cachedSurface != null)
-                {
-                    double margin = 100;
-                    // Coordenada lógica do topo-esquerdo do cache
-                    double cacheLogicalLeft = _renderer.MinX - margin;
-                    double cacheLogicalTop = _renderer.MinY - margin;
+        private void PrepareTempDir()
+        {
+            try {
+                if (!Directory.Exists(_tempDirPath)) Directory.CreateDirectory(_tempDirPath);
+                else foreach (var file in Directory.GetFiles(_tempDirPath)) File.Delete(file);
+            } catch {}
+        }
 
-                    // Onde esse ponto lógico deve aparecer na tela?
-                    double drawX = screenCenterX + (cacheLogicalLeft - _panX) * _zoomScale;
-                    double drawY = screenTopY + (cacheLogicalTop - _panY) * _zoomScale;
+        private void CleanupTempDir() { try { if (Directory.Exists(_tempDirPath)) Directory.Delete(_tempDirPath, true); } catch {} }
 
-                    cr.SetSourceSurface(_cachedSurface, (int)drawX, (int)drawY);
-                    cr.Paint();
-                }
-                else
-                {
-                    // Renderização Direta (Bolinhas)
-                    double drawX = screenCenterX - (_panX * _zoomScale);
-                    double drawY = screenTopY - (_panY * _zoomScale);
-                    _renderer.Render(cr, _lastResult.Root, alloc.Width, drawX, drawY, _zoomScale);
-                }
-            }
+        private void SetUiState(bool proc)
+        {
+            InvokeAux.Access(() => {
+                _btnApply.Sensitive = !proc; _btnOpen.Sensitive = !proc;
+                _btnCancel.Sensitive = proc; _inputTextView.Sensitive = !proc;
+                _btnSave.Sensitive = !proc && (_treePixbuf != null);
+            });
         }
 
         private async void OnBtnApplyClicked(object? sender, EventArgs e)
         {
-            var text = _inputTextView.Buffer.Text;
+            Logger.Info("MainWindow: OnBtnApplyClicked iniciado.");
+            string text = _inputTextView.Buffer.Text;
             var formulas = Parser.ParseMulti(text);
-            if (formulas.Count == 0) {
-                var md = new MessageDialog(this, DialogFlags.Modal, MessageType.Error, ButtonsType.Ok, "Nenhuma formula valida encontrada na entrada.");
-                md.Run(); md.Destroy();
-                return;
-            }
+            if (formulas.Count == 0) return;
 
-            SetUiState(true);
+            SetUiState(true); _currentBifs = 0;
             _cts = new CancellationTokenSource();
-            _panX = 0; _panY = 0; _zoomScale = 1.0; _zoomSlider.Value = 1.0;
             
-            Logger.IsSilenced = _chkNoLogs.Active;
-
             var solver = new TableauSolver();
-            solver.OnProgress += (bifs) => {
-                Application.Invoke((s, a) => {
-                    _progressBar.Pulse();
-                    _statusLabel.Text = $"Processando... {bifs} bifurcacoes";
-                });
-            };
+            solver.OnProgress += (bifs) => { _currentBifs = bifs; };
 
             try 
             {
-                var result = await solver.SolveAsync(formulas, _chkStopOnSat.Active, _cts.Token);
+                var result = await solver.SolveAsync(formulas, _chkStopOnSat.Active, _cts.Token, "Interface Visual").ConfigureAwait(false);
                 
-                lock (_drawLock)
-                {
-                    _lastResult = result;
-                    int totalBifs = _renderer.CountBifurcations(_lastResult.Root);
-                    _renderer.CalculateLayout(_lastResult.Root, totalBifs > 200);
+                if (result.Root != null) {
+                    Logger.Info("MainWindow: Iniciando renderização em background...");
+                    string tempFile = System.IO.Path.Combine(_tempDirPath, $"tree_{DateTime.Now.Ticks}.png");
+                    _renderer.CalculateLayout(result.Root, result.TotalNodes > 200);
                     
-                    int drawW = (int)Math.Min(_renderer.MaxX - _renderer.MinX + 100, TableauRenderer.MaxSurfaceSize);
-                    int drawH = (int)Math.Min(_renderer.MaxY - _renderer.MinY + 100, TableauRenderer.MaxSurfaceSize);
-                    _drawingArea.SetSizeRequest(drawW, drawH);
+                    // Aumentamos o padding horizontal (+200) para evitar cortes
+                    double wImg = Math.Clamp(_renderer.MaxX - _renderer.MinX + 200, 100, 15000);
+                    double hImg = Math.Clamp(_renderer.MaxY - _renderer.MinY + 100, 100, 15000);
+
+                    using (var surface = new ImageSurface(Format.Argb32, (int)wImg, (int)hImg))
+                    {
+                        using (var cr = new Context(surface))
+                        {
+                            cr.SetSourceRGB(1, 1, 1); cr.Paint();
+                            // Renderiza a árvore com margem mínima de 100px nas laterais
+                            _renderer.Render(cr, result.Root, wImg, -(_renderer.MinX + _renderer.MaxX)/2.0 + wImg/2.0, 5, 1.0);
+                        }
+                        surface.WriteToPng(tempFile);
+                    }
+
+                    Logger.Info("MainWindow: Imagem gerada. Sincronizando com a UI...");
+
+                    await InvokeAux.AccessAsync(() => {
+                        if (File.Exists(tempFile)) {
+                            // Carregamos a nova imagem antes de descartar a anterior para evitar estado nulo
+                            var oldPix = _treePixbuf;
+                            _treePixbuf = new Gdk.Pixbuf(tempFile);
+                            oldPix?.Dispose(); // Descarte seguro
+                            ResetView();
+                        }
+                    });
                 }
-                
-                // Aguarda um ciclo da UI para garantir que a DrawingArea tenha o tamanho correto antes de centralizar
-                Application.Invoke((sender_inv, args_inv) => {
-                    UpdateCache();
-                    ResetView();
-                    _drawingArea.QueueDraw();
+
+                InvokeAux.Access(() => {
+                    _statusLabel.Text = $"Concluído em {result.TimeSpentMs}ms | Ramos: {result.OpenBranches}/{result.ClosedBranches}";
+                    _progressBar.Fraction = 1.0; SetUiState(false); _cts = null;
                 });
-
-                _statusLabel.Text = $"Concluido em {_lastResult.TimeSpentMs}ms. Ramos: {_lastResult.OpenBranches}/{_lastResult.ClosedBranches}";
-                _progressBar.Fraction = 1.0;
             }
-            catch (Exception ex) { _statusLabel.Text = "Erro: " + ex.Message; }
-            finally { SetUiState(false); _drawingArea.QueueDraw(); _cts?.Dispose(); _cts = null; }
+            catch (Exception ex) {
+                Logger.Error("Erro no Apply", ex);
+                InvokeAux.Access(() => { _statusLabel.Text = "Erro: " + ex.Message; SetUiState(false); _cts = null; });
+            }
         }
 
-        private void OnBtnCancelClicked(object? sender, EventArgs e)
-        {
-            _cts?.Cancel();
-        }
-
-        private void OnBtnOpenClicked(object? sender, EventArgs e)
-        {
-            var fc = new FileChooserDialog("Selecione o arquivo com as formulas", this, FileChooserAction.Open, "Cancelar", ResponseType.Cancel, "Abrir", ResponseType.Accept);
-            if (fc.Run() == (int)ResponseType.Accept)
-            {
-                try { _inputTextView.Buffer.Text = File.ReadAllText(fc.Filename); }
-                catch (Exception ex) {
-                    var md = new MessageDialog(this, DialogFlags.Modal, MessageType.Error, ButtonsType.Ok, $"Erro ao ler arquivo: {ex.Message}");
-                    md.Run(); md.Destroy();
-                }
-            }
+        private void OnBtnOpenClicked(object? s, EventArgs e) {
+            var fc = new FileChooserDialog("Abrir", this, FileChooserAction.Open, "Cancelar", ResponseType.Cancel, "Abrir", ResponseType.Accept);
+            if (fc.Run() == (int)ResponseType.Accept) _inputTextView.Buffer.Text = File.ReadAllText(fc.Filename);
             fc.Destroy();
         }
 
-        private void OnBtnSaveClicked(object? sender, EventArgs e)
-        {
-            if (_lastResult == null) return;
-            var fc = new FileChooserDialog("Selecione a pasta para salvar", this, FileChooserAction.SelectFolder, "Cancelar", ResponseType.Cancel, "Selecionar", ResponseType.Accept);
-            if (fc.Run() == (int)ResponseType.Accept)
-            {
-                string dir = fc.Filename;
-                try {
-                    string timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
-                    string logFile = System.IO.Path.Combine(dir, $"prova_{timestamp}.log");
-                    File.WriteAllText(logFile, _lastResult.Log);
-
-                    double w = Math.Clamp(_renderer.MaxX - _renderer.MinX + 200, 100, TableauRenderer.MaxSurfaceSize);
-                    double h = Math.Clamp(_renderer.MaxY - _renderer.MinY + 200, 100, TableauRenderer.MaxSurfaceSize);
-
-                    using (var surface = new ImageSurface(Format.Argb32, (int)w, (int)h))
-                    using (var cr = new Context(surface))
-                    {
-                        double offX = -_renderer.MinX + 50;
-                        _renderer.Render(cr, _lastResult.Root, w, offX, 20, 1.0);
-                        string imgFile = System.IO.Path.Combine(dir, $"arvore_{timestamp}.png");
-                        surface.WriteToPng(imgFile);
-                    }
-                    var md = new MessageDialog(this, DialogFlags.Modal, MessageType.Info, ButtonsType.Ok, $"Arvore e log salvos em {dir}");
-                    md.Run(); md.Destroy();
-                } catch(Exception ex) {
-                    var md = new MessageDialog(this, DialogFlags.Modal, MessageType.Error, ButtonsType.Ok, $"Erro ao salvar: {ex.Message}");
-                    md.Run(); md.Destroy();
-                }
-            }
+        private void OnBtnSaveClicked(object? s, EventArgs e) {
+            if (_treePixbuf == null) return;
+            var fc = new FileChooserDialog("Salvar", this, FileChooserAction.Save, "Cancelar", ResponseType.Cancel, "Salvar", ResponseType.Accept);
+            if (fc.Run() == (int)ResponseType.Accept) _treePixbuf.Save(fc.Filename, "png");
             fc.Destroy();
         }
     }

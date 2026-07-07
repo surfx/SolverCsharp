@@ -1,0 +1,6 @@
+Instancia;Resultado;TempoMs;RAM_Pico_MB;RAM_Total_MB;CPU_Threads;CPU_Tempo_S;GPU_Modelo;GPU_VRAM_Total_MB;GPU_VRAM_Uso_MB;GPU_Carga;Nos_Totais;Altura_Maxima;Bifurcacoes_PB;Ramos_Abertos;Ramos_Fechados;Total_Formulas;Regras_Unarias;Regras_Binarias;Regras_PB
+01_linear_simples;INCONSISTENTE;5;186.98;187.99;32;0.38;NVIDIA GeForce RTX 4090;24564.00;1096.00;31.00;1;0;0;0;1;3;1;0;0
+02_modus_ponens;INCONSISTENTE;4;187.05;188.05;32;0.34;NVIDIA GeForce RTX 4090;24564.00;1096.00;8.00;1;0;0;0;1;4;0;1;0
+03_bifurcacao_basica;INCONSISTENTE;5;186.98;187.98;32;0.35;NVIDIA GeForce RTX 4090;24564.00;1082.00;8.00;1;0;0;0;1;4;0;1;0
+04_de_morgan;INCONSISTENTE;5;186.81;187.80;32;0.35;NVIDIA GeForce RTX 4090;24564.00;1070.00;8.00;1;0;0;0;1;3;1;0;0
+05_aberto_consistente;CONSISTENTE;6;187.24;188.16;32;0.34;NVIDIA GeForce RTX 4090;24564.00;1070.00;8.00;11;3;5;6;0;10;0;2;5

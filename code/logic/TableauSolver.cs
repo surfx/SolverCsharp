@@ -23,6 +23,7 @@ namespace SolverGemini.code.logic
         private Stopwatch _stopwatch = new();
         private Stopwatch _throttle = new();
         private ConcurrentBag<TableauFormula> _allDerivedFormulas = new();
+        private ConcurrentDictionary<(AtomoConector formula, string rule, string parents), TableauFormula> _formulaCache = new();
         private bool _earlyStopped = false;
 
         public event System.Action<int>? OnProgress;
@@ -32,6 +33,23 @@ namespace SolverGemini.code.logic
             Logger.Info("TableauSolver: Instanciado.");
         }
 
+        private TableauFormula GetOrAddFormula(AtomoConector formula, string rule, List<int>? parents = null)
+        {
+            var parentsKey = parents == null || parents.Count == 0 
+                ? "" 
+                : string.Join(",", parents.OrderBy(x => x));
+            
+            var key = (formula, rule, parentsKey);
+            
+            return _formulaCache.GetOrAdd(key, k => {
+                var tf = new TableauFormula(Interlocked.Increment(ref _formulaCounter), k.formula, k.rule, parents);
+                _allDerivedFormulas.Add(tf);
+                return tf;
+            });
+        }
+        
+        // ... (rest of the class)
+        
         public class SolverResult
         {
             public TableauNode? Root { get; set; }
@@ -97,8 +115,12 @@ namespace SolverGemini.code.logic
                 sb.AppendLine($"└─ Regras de PB:         {TotalBifurcations}");
                 sb.AppendLine("----------------------------------------------------------------------");
                 sb.AppendLine("PASSOS DA PROVA (DERIVAÇÕES):");
+
+                // Se houver muitas derivações, limitamos para evitar OOM no StringBuilder
+                int limit = 50000;
+                var derivationsToShow = Derivations.Take(limit).ToList();
                 
-                foreach (var f in Derivations) {
+                foreach (var f in derivationsToShow) {
                     string strForm = f.Formula?.ToString() ?? "???";
                     string baseInfo = $"{f.Number}: {strForm}".PadRight(43);
                     
@@ -109,6 +131,12 @@ namespace SolverGemini.code.logic
                     
                     sb.AppendLine($"   {baseInfo}[{ruleText}]");
                 }
+
+                if (Derivations.Count > limit)
+                {
+                    sb.AppendLine($"... ({Derivations.Count - limit} derivações omitidas para poupar memória)");
+                }
+
                 sb.AppendLine("======================================================================");
                 return sb.ToString();
             }
@@ -128,6 +156,8 @@ namespace SolverGemini.code.logic
             }
         }
 
+        private ConcurrentQueue<BranchJob> _gpuBatchQueue = new();
+
         public async Task<SolverResult> SolveAsync(List<AtomoConector> initialFormulas, bool stopOnSat = false, CancellationToken externalCt = default, string family = "N/D")
         {
             Logger.Info($"Solver: SolveAsync iniciado. Formulas={initialFormulas.Count}, StopOnSat={stopOnSat}");
@@ -135,7 +165,9 @@ namespace SolverGemini.code.logic
             _formulaCounter = 1; _bifurcations = 0; _maxReachedDepth = 0; _totalNodes = 1;
             _linearApplied = 0; _eliminationApplied = 0;
             _allDerivedFormulas = new ConcurrentBag<TableauFormula>();
+            _formulaCache = new ConcurrentDictionary<(AtomoConector formula, string rule, string parents), TableauFormula>();
             _earlyStopped = false;
+            _gpuBatchQueue.Clear();
             _stopwatch.Restart(); _throttle.Restart();
             
             TableauNode root = new TableauNode();
@@ -144,29 +176,62 @@ namespace SolverGemini.code.logic
             var rootPathAtoms = new HashSet<AtomoConector>();
 
             foreach (var f in initialFormulas) {
-                var tf = new TableauFormula(Interlocked.Increment(ref _formulaCounter)-1, f, "Premissa");
-                root.Formulas.Add(tf); rootLocal.Add(tf); rootAgenda.Enqueue(tf); _allDerivedFormulas.Add(tf);
+                var tf = GetOrAddFormula(f, "Premissa");
+                root.Formulas.Add(tf); rootLocal.Add(tf); rootAgenda.Enqueue(tf);
                 rootPathAtoms.Add(f);
             }
 
-            var jobQueue = new ConcurrentQueue<BranchJob>();
-            jobQueue.Enqueue(new BranchJob(root, rootLocal, rootAgenda, rootPathAtoms, 0));
+            var jobStack = new ConcurrentStack<BranchJob>();
+            jobStack.Push(new BranchJob(root, rootLocal, rootAgenda, rootPathAtoms, 0));
             
             int pendingWork = 1; 
             var completionTcs = new TaskCompletionSource<bool>();
             using var internalCts = CancellationTokenSource.CreateLinkedTokenSource(externalCt);
             
             int workerCount = Math.Clamp(Environment.ProcessorCount, 1, 32); 
-            var workers = new Task[workerCount];
+            var workers = new Task[workerCount + 1];
+
+            // GPU Watchdog Thread
+            workers[workerCount] = Task.Run(() => {
+                var token = internalCts.Token;
+                var batchList = new List<BranchJob>();
+                while (!token.IsCancellationRequested && Volatile.Read(ref pendingWork) > 0)
+                {
+                    while (_gpuBatchQueue.TryDequeue(out var j)) batchList.Add(j);
+                    
+                    if (batchList.Count >= 64 || (batchList.Count > 0 && Volatile.Read(ref pendingWork) < 100))
+                    {
+                        var paths = new int[batchList.Count][];
+                        for (int i = 0; i < batchList.Count; i++) {
+                            // Convert path to ints (ID and -ID for negated)
+                            paths[i] = batchList[i].PathAtoms.Select(a => a.IsNegado ? -a.Id : a.Id).ToArray();
+                        }
+                        
+                        var results = GpuAcceleration.BatchCheckConflicts(paths);
+                        for (int i = 0; i < results.Length; i++) {
+                            if (results[i] == 1) {
+                                batchList[i].Node.IsClosed = true;
+                                // In GPU mode, we don't have the exact negated formula references right away, we just close the node.
+                                batchList[i].Node.RuleApplied += " [GPU Closed]";
+                            }
+                        }
+                        batchList.Clear();
+                    }
+                    else
+                    {
+                        if (Volatile.Read(ref pendingWork) > 0) Thread.Sleep(2); // Wait for batch to fill
+                    }
+                }
+            });
 
             for (int i = 0; i < workerCount; i++)
             {
                 workers[i] = Task.Run(() => {
                     var token = internalCts.Token;
                     while (!token.IsCancellationRequested) {
-                        if (jobQueue.TryDequeue(out var job)) {
+                        if (jobStack.TryPop(out var job)) {
                             try {
-                                ProcessJob(job, jobQueue, ref pendingWork, stopOnSat, internalCts, token);
+                                ProcessJob(job, jobStack, ref pendingWork, stopOnSat, internalCts, token);
                             } catch (Exception ex) {
                                 if (!(ex is OperationCanceledException)) Logger.Error("Solver: Erro no Worker", ex);
                             } finally {
@@ -213,7 +278,7 @@ namespace SolverGemini.code.logic
             return result;
         }
 
-        private void ProcessJob(BranchJob job, ConcurrentQueue<BranchJob> queue, ref int pendingWork, bool stopOnSat, CancellationTokenSource cts, CancellationToken token)
+        private void ProcessJob(BranchJob job, ConcurrentStack<BranchJob> stack, ref int pendingWork, bool stopOnSat, CancellationTokenSource cts, CancellationToken token)
         {
             if (token.IsCancellationRequested) throw new OperationCanceledException(token);
             
@@ -239,8 +304,8 @@ namespace SolverGemini.code.logic
                 foreach (var der in linear) {
                     if (!job.PathAtoms.Contains(der)) {
                         Interlocked.Increment(ref _linearApplied);
-                        var tf = new TableauFormula(Interlocked.Increment(ref _formulaCounter), der, "Linear", new List<int> { current.Number });
-                        job.Node.Formulas.Add(tf); job.LocalFormulas.Add(tf); job.Agenda.Enqueue(tf); _allDerivedFormulas.Add(tf);
+                        var tf = GetOrAddFormula(der, "Linear", new List<int> { current.Number });
+                        job.Node.Formulas.Add(tf); job.LocalFormulas.Add(tf); job.Agenda.Enqueue(tf);
                         job.PathAtoms.Add(der);
                         pathList.Add(tf);
                         
@@ -258,8 +323,8 @@ namespace SolverGemini.code.logic
                     var der = GetBinary(current.Formula, pathList[i].Formula) ?? GetBinary(pathList[i].Formula, current.Formula);
                     if (der != null && !job.PathAtoms.Contains(der)) {
                         Interlocked.Increment(ref _eliminationApplied);
-                        var tf = new TableauFormula(Interlocked.Increment(ref _formulaCounter), der, "Eliminação", new List<int> { current.Number, pathList[i].Number });
-                        job.Node.Formulas.Add(tf); job.LocalFormulas.Add(tf); job.Agenda.Enqueue(tf); _allDerivedFormulas.Add(tf);
+                        var tf = GetOrAddFormula(der, "Eliminação", new List<int> { current.Number, pathList[i].Number });
+                        job.Node.Formulas.Add(tf); job.LocalFormulas.Add(tf); job.Agenda.Enqueue(tf);
                         job.PathAtoms.Add(der);
                         pathList.Add(tf);
                         
@@ -276,11 +341,23 @@ namespace SolverGemini.code.logic
 
             if (!job.Node.IsClosed)
             {
+                // If branch is exceptionally deep, queue it for a parallel GPU contradiction scan
+                if (GpuAcceleration.IsAvailable && job.Depth > 200 && job.PathAtoms.Count > 100) {
+                    _gpuBatchQueue.Enqueue(job);
+                }
+
                 AtomoConector? atom = null;
-                foreach (var f in pathList) {
-                    if (f.Formula.IsConector) {
-                        foreach (var a in ExtractAtoms(f.Formula)) {
-                            if (!job.PathAtoms.Contains(a) && !job.PathAtoms.Contains(FormulaFactory.Negate(a))) { atom = a; break; }
+                // Heurística simples: ordenar fórmulas por complexidade (número de átomos)
+                // para encontrar átomos que "simplificam" a árvore mais rápido
+                var candidateFormulas = pathList
+                    .Where(f => f.Formula.IsConector)
+                    .OrderBy(f => CountAtoms(f.Formula))
+                    .ToList();
+
+                foreach (var f in candidateFormulas) {
+                    foreach (var a in ExtractAtoms(f.Formula)) {
+                        if (!job.PathAtoms.Contains(a) && !job.PathAtoms.Contains(FormulaFactory.Negate(a))) { 
+                            atom = a; break; 
                         }
                     }
                     if (atom != null) break;
@@ -313,22 +390,29 @@ namespace SolverGemini.code.logic
 
                     var usedIds = splitFormula != null ? new List<int> { splitFormula.Number } : new List<int>();
 
-                    var lTf = new TableauFormula(Interlocked.Increment(ref _formulaCounter), atom, "PB", usedIds);
-                    job.Node.LeftChild.Formulas.Add(lTf); _allDerivedFormulas.Add(lTf);
+                    var lTf = GetOrAddFormula(atom, "PB", usedIds);
+                    job.Node.LeftChild.Formulas.Add(lTf);
                     var leftPath = new HashSet<AtomoConector>(job.PathAtoms) { atom };
-                    queue.Enqueue(new BranchJob(job.Node.LeftChild, new List<TableauFormula> { lTf }, new Queue<TableauFormula>(new[] { lTf }), leftPath, job.Depth + 1));
+                    stack.Push(new BranchJob(job.Node.LeftChild, new List<TableauFormula> { lTf }, new Queue<TableauFormula>(new[] { lTf }), leftPath, job.Depth + 1));
 
                     var neg = FormulaFactory.Negate(atom);
-                    var rTf = new TableauFormula(Interlocked.Increment(ref _formulaCounter), neg, "PB", usedIds);
-                    job.Node.RightChild.Formulas.Add(rTf); _allDerivedFormulas.Add(rTf);
+                    var rTf = GetOrAddFormula(neg, "PB", usedIds);
+                    job.Node.RightChild.Formulas.Add(rTf);
                     var rightPath = new HashSet<AtomoConector>(job.PathAtoms) { neg };
-                    queue.Enqueue(new BranchJob(job.Node.RightChild, new List<TableauFormula> { rTf }, new Queue<TableauFormula>(new[] { rTf }), rightPath, job.Depth + 1));
+                    stack.Push(new BranchJob(job.Node.RightChild, new List<TableauFormula> { rTf }, new Queue<TableauFormula>(new[] { rTf }), rightPath, job.Depth + 1));
                 } else if (stopOnSat) {
                     _earlyStopped = true;
                     Volatile.Write(ref pendingWork, 1); 
                     cts.Cancel(); 
                 }
             }
+        }
+
+        private int CountAtoms(AtomoConector f)
+        {
+            if (f.IsAtomo) return 1;
+            if (f.IsConector) return CountAtoms(f.ConectorProp!.Esquerda) + CountAtoms(f.ConectorProp.Direita);
+            return 0;
         }
 
         private IEnumerable<AtomoConector> ExtractAtoms(AtomoConector f)

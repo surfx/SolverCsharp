@@ -41,19 +41,12 @@ namespace SolverCsharp.code.logic
             
             string entry = $"[{DateTime.Now:HH:mm:ss.fff}] [{level}] {message}";
             
+            // AutoFlush já grava cada linha; o console fica no mesmo lock para as linhas não se intercalarem entre threads
             lock (_lock) 
             {
-                if (_writer != null)
-                {
-                    _writer.WriteLine(entry);
-                    _writer.Flush(); // Garantia extra de escrita imediata
-                }
-                // No Linux, as vezes o buffer do SO segura. Forçamos o flush do Stream subjacente
-                _writer?.BaseStream.Flush();
+                _writer?.WriteLine(entry);
+                Console.WriteLine(entry);
             }
-            
-            // Em modo diagnóstico, escrevemos no console também para visibilidade imediata
-            Console.WriteLine(entry);
         }
 
         public static void Flush() 

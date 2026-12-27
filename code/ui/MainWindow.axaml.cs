@@ -215,8 +215,17 @@ namespace SolverCsharp.code.ui
         {
             Logger.Info("MainWindow: OnBtnApplyClicked iniciado.");
             string text = InputTextBox.Text ?? "";
-            var formulas = Parser.ParseMulti(text);
-            if (formulas.Count == 0) return;
+            FormulaFactory.Clear();
+            var erros = new System.Collections.Generic.List<string>();
+            var formulas = Parser.ParseMulti(text, erros);
+            if (erros.Count > 0) {
+                StatusLabel.Text = $"Entrada inválida. {erros[0]}" + (erros.Count > 1 ? $" (+{erros.Count - 1})" : "");
+                return;
+            }
+            if (formulas.Count == 0) {
+                StatusLabel.Text = "Nenhuma fórmula informada.";
+                return;
+            }
 
             SetUiState(true); _currentBifs = 0;
             StatusLabel.Text = "Provando...";
@@ -265,6 +274,7 @@ namespace SolverCsharp.code.ui
                         if (File.Exists(tempFile)) {
                             var oldPix = _treeBitmap;
                             _treeBitmap = new Bitmap(tempFile);
+                            try { File.Delete(tempFile); } catch {}
                             TreeImage.Source = _treeBitmap;
                             oldPix?.Dispose(); 
                             ResetView();

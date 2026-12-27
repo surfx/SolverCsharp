@@ -32,9 +32,6 @@ namespace SolverCsharp.code.models
 
     public class AtomoConector
     {
-        private static int _nextId = 1;
-        public int Id { get; } = Interlocked.Increment(ref _nextId);
-
         public Atomo? AtomoProp { get; }
         public Conector? ConectorProp { get; }
 
@@ -43,10 +40,22 @@ namespace SolverCsharp.code.models
         public bool IsNegacao => this.ConectorProp?.Simbolo == ESimbolo.NAO;
         public bool IsBinario => this.IsConector && !this.IsNegacao;
 
+        // Quantidade de átomos (com repetição); calculada na construção, pois os operandos já existem (interning de baixo para cima)
+        public int AtomCount { get; }
+
         private string? _cachedString;
 
-        public AtomoConector(Atomo atomo) => this.AtomoProp = atomo;
-        public AtomoConector(Conector conector) => this.ConectorProp = conector;
+        public AtomoConector(Atomo atomo)
+        {
+            this.AtomoProp = atomo;
+            this.AtomCount = 1;
+        }
+
+        public AtomoConector(Conector conector)
+        {
+            this.ConectorProp = conector;
+            this.AtomCount = conector.Esquerda.AtomCount + (conector.Direita?.AtomCount ?? 0);
+        }
 
         public override string ToString()
         {
@@ -101,6 +110,14 @@ namespace SolverCsharp.code.models
         private static readonly ConcurrentDictionary<string, AtomoConector> _atoms = new();
         private static readonly ConcurrentDictionary<(ESimbolo, AtomoConector, AtomoConector), AtomoConector> _conectors = new();
         private static readonly ConcurrentDictionary<AtomoConector, AtomoConector> _negacoes = new();
+
+        // As tabelas são estáticas e só crescem: limpar antes de cada nova prova evita acúmulo de fórmulas entre execuções
+        public static void Clear()
+        {
+            _atoms.Clear();
+            _conectors.Clear();
+            _negacoes.Clear();
+        }
 
         public static AtomoConector GetAtomo(string nome)
         {

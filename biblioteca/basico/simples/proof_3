@@ -1,0 +1,37 @@
+T A ˅ B
+T C ˅ D
+T E ˅ F
+T G ˅ H
+T I ˅ J
+F (((A ˄ C) ˄ E) ˄ G) ˄ I
+F (((A ˄ C) ˄ E) ˄ G) ˄ J
+F (((A ˄ C) ˄ E) ˄ H) ˄ I
+F (((A ˄ C) ˄ E) ˄ H) ˄ J
+F (((A ˄ C) ˄ F) ˄ G) ˄ I
+F (((A ˄ C) ˄ F) ˄ G) ˄ J
+F (((A ˄ C) ˄ F) ˄ H) ˄ I
+F (((A ˄ C) ˄ F) ˄ H) ˄ J
+F (((A ˄ D) ˄ E) ˄ G) ˄ I
+F (((A ˄ D) ˄ E) ˄ G) ˄ J
+F (((A ˄ D) ˄ E) ˄ H) ˄ I
+F (((A ˄ D) ˄ E) ˄ H) ˄ J
+F (((A ˄ D) ˄ F) ˄ G) ˄ I
+F (((A ˄ D) ˄ F) ˄ G) ˄ J
+F (((A ˄ D) ˄ F) ˄ H) ˄ I
+F (((A ˄ D) ˄ F) ˄ H) ˄ J
+F (((B ˄ C) ˄ E) ˄ G) ˄ I
+F (((B ˄ C) ˄ E) ˄ G) ˄ J
+F (((B ˄ C) ˄ E) ˄ H) ˄ I
+F (((B ˄ C) ˄ E) ˄ H) ˄ J
+F (((B ˄ C) ˄ F) ˄ G) ˄ I
+F (((B ˄ C) ˄ F) ˄ G) ˄ J
+F (((B ˄ C) ˄ F) ˄ H) ˄ I
+F (((B ˄ C) ˄ F) ˄ H) ˄ J
+F (((B ˄ D) ˄ E) ˄ G) ˄ I
+F (((B ˄ D) ˄ E) ˄ G) ˄ J
+F (((B ˄ D) ˄ E) ˄ H) ˄ I
+F (((B ˄ D) ˄ E) ˄ H) ˄ J
+F (((B ˄ D) ˄ F) ˄ G) ˄ I
+F (((B ˄ D) ˄ F) ˄ G) ˄ J
+F (((B ˄ D) ˄ F) ˄ H) ˄ I
+F (((B ˄ D) ˄ F) ˄ H) ˄ J

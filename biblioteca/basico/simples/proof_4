@@ -1,0 +1,70 @@
+T A ˅ B
+T C ˅ D
+T E ˅ F
+T G ˅ H
+T I ˅ J
+T K ˅ L
+F ((((A ˄ C) ˄ E) ˄ G) ˄ I) ˄ K
+F ((((A ˄ C) ˄ E) ˄ G) ˄ I) ˄ L
+F ((((A ˄ C) ˄ E) ˄ G) ˄ J) ˄ K
+F ((((A ˄ C) ˄ E) ˄ G) ˄ J) ˄ L
+F ((((A ˄ C) ˄ E) ˄ H) ˄ I) ˄ K
+F ((((A ˄ C) ˄ E) ˄ H) ˄ I) ˄ L
+F ((((A ˄ C) ˄ E) ˄ H) ˄ J) ˄ K
+F ((((A ˄ C) ˄ E) ˄ H) ˄ J) ˄ L
+F ((((A ˄ C) ˄ F) ˄ G) ˄ I) ˄ K
+F ((((A ˄ C) ˄ F) ˄ G) ˄ I) ˄ L
+F ((((A ˄ C) ˄ F) ˄ G) ˄ J) ˄ K
+F ((((A ˄ C) ˄ F) ˄ G) ˄ J) ˄ L
+F ((((A ˄ C) ˄ F) ˄ H) ˄ I) ˄ K
+F ((((A ˄ C) ˄ F) ˄ H) ˄ I) ˄ L
+F ((((A ˄ C) ˄ F) ˄ H) ˄ J) ˄ K
+F ((((A ˄ C) ˄ F) ˄ H) ˄ J) ˄ L
+F ((((A ˄ D) ˄ E) ˄ G) ˄ I) ˄ K
+F ((((A ˄ D) ˄ E) ˄ G) ˄ I) ˄ L
+F ((((A ˄ D) ˄ E) ˄ G) ˄ J) ˄ K
+F ((((A ˄ D) ˄ E) ˄ G) ˄ J) ˄ L
+F ((((A ˄ D) ˄ E) ˄ H) ˄ I) ˄ K
+F ((((A ˄ D) ˄ E) ˄ H) ˄ I) ˄ L
+F ((((A ˄ D) ˄ E) ˄ H) ˄ J) ˄ K
+F ((((A ˄ D) ˄ E) ˄ H) ˄ J) ˄ L
+F ((((A ˄ D) ˄ F) ˄ G) ˄ I) ˄ K
+F ((((A ˄ D) ˄ F) ˄ G) ˄ I) ˄ L
+F ((((A ˄ D) ˄ F) ˄ G) ˄ J) ˄ K
+F ((((A ˄ D) ˄ F) ˄ G) ˄ J) ˄ L
+F ((((A ˄ D) ˄ F) ˄ H) ˄ I) ˄ K
+F ((((A ˄ D) ˄ F) ˄ H) ˄ I) ˄ L
+F ((((A ˄ D) ˄ F) ˄ H) ˄ J) ˄ K
+F ((((A ˄ D) ˄ F) ˄ H) ˄ J) ˄ L
+F ((((B ˄ C) ˄ E) ˄ G) ˄ I) ˄ K
+F ((((B ˄ C) ˄ E) ˄ G) ˄ I) ˄ L
+F ((((B ˄ C) ˄ E) ˄ G) ˄ J) ˄ K
+F ((((B ˄ C) ˄ E) ˄ G) ˄ J) ˄ L
+F ((((B ˄ C) ˄ E) ˄ H) ˄ I) ˄ K
+F ((((B ˄ C) ˄ E) ˄ H) ˄ I) ˄ L
+F ((((B ˄ C) ˄ E) ˄ H) ˄ J) ˄ K
+F ((((B ˄ C) ˄ E) ˄ H) ˄ J) ˄ L
+F ((((B ˄ C) ˄ F) ˄ G) ˄ I) ˄ K
+F ((((B ˄ C) ˄ F) ˄ G) ˄ I) ˄ L
+F ((((B ˄ C) ˄ F) ˄ G) ˄ J) ˄ K
+F ((((B ˄ C) ˄ F) ˄ G) ˄ J) ˄ L
+F ((((B ˄ C) ˄ F) ˄ H) ˄ I) ˄ K
+F ((((B ˄ C) ˄ F) ˄ H) ˄ I) ˄ L
+F ((((B ˄ C) ˄ F) ˄ H) ˄ J) ˄ K
+F ((((B ˄ C) ˄ F) ˄ H) ˄ J) ˄ L
+F ((((B ˄ D) ˄ E) ˄ G) ˄ I) ˄ K
+F ((((B ˄ D) ˄ E) ˄ G) ˄ I) ˄ L
+F ((((B ˄ D) ˄ E) ˄ G) ˄ J) ˄ K
+F ((((B ˄ D) ˄ E) ˄ G) ˄ J) ˄ L
+F ((((B ˄ D) ˄ E) ˄ H) ˄ I) ˄ K
+F ((((B ˄ D) ˄ E) ˄ H) ˄ I) ˄ L
+F ((((B ˄ D) ˄ E) ˄ H) ˄ J) ˄ K
+F ((((B ˄ D) ˄ E) ˄ H) ˄ J) ˄ L
+F ((((B ˄ D) ˄ F) ˄ G) ˄ I) ˄ K
+F ((((B ˄ D) ˄ F) ˄ G) ˄ I) ˄ L
+F ((((B ˄ D) ˄ F) ˄ G) ˄ J) ˄ K
+F ((((B ˄ D) ˄ F) ˄ G) ˄ J) ˄ L
+F ((((B ˄ D) ˄ F) ˄ H) ˄ I) ˄ K
+F ((((B ˄ D) ˄ F) ˄ H) ˄ I) ˄ L
+F ((((B ˄ D) ˄ F) ˄ H) ˄ J) ˄ K
+F ((((B ˄ D) ˄ F) ˄ H) ˄ J) ˄ L

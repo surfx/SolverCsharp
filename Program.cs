@@ -7,6 +7,7 @@ using System.Threading;
 using System.Diagnostics;
 using System.Globalization;
 using SolverCsharp.code.logic;
+using SolverCsharp.code.models;
 using SolverCsharp.code.parser;
 using SolverCsharp.code.ui;
 using Avalonia;
@@ -47,7 +48,6 @@ namespace SolverCsharp
                 if (!Directory.Exists(dumpPath)) Directory.CreateDirectory(dumpPath);
 
                 if (args.Length >= 2) {
-                    GpuAcceleration.Initialize();
                     bool stopOnSat = args.Contains("--stop-on-sat");
                     if (args.Contains("--no-logs")) Logger.IsSilenced = true;
                     var positionalArgs = args.Where(a => !a.StartsWith("--")).ToList();
@@ -65,7 +65,6 @@ namespace SolverCsharp
             finally { 
                 _shuttingDown = true;
                 Logger.Shutdown(); 
-                GpuAcceleration.Shutdown(); 
                 Environment.Exit(_exitCode);
             }
         }
@@ -117,7 +116,14 @@ namespace SolverCsharp
                 } catch {}
             }
             
-            var formulas = Parser.ParseMulti(File.ReadAllText(inputFile));
+            FormulaFactory.Clear();
+            var erros = new List<string>();
+            var formulas = Parser.ParseMulti(File.ReadAllText(inputFile), erros);
+            if (erros.Count > 0) {
+                Console.WriteLine($"ERRO: Entrada invalida em {inputFile}: {string.Join("; ", erros)}");
+                _exitCode = 1;
+                return;
+            }
             var solver = new TableauSolver();
             
             var result = await solver.SolveAsync(formulas, stopOnSat, _cts.Token, fileName, checkpointFile);
@@ -134,7 +140,7 @@ namespace SolverCsharp
 
             // Gravar no CSV
             bool writeHeader = !File.Exists(csvPath);
-            var gpu = GpuAcceleration.GetGpuMetrics();
+            var gpu = GpuMonitor.GetMetrics();
 
             try {
                 using (var sw = new StreamWriter(csvPath, append: true))

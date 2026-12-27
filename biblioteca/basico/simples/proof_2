@@ -1,0 +1,20 @@
+T A ˅ B
+T C ˅ D
+T E ˅ F
+T G ˅ H
+F ((A ˄ C) ˄ E) ˄ G
+F ((A ˄ C) ˄ E) ˄ H
+F ((A ˄ C) ˄ F) ˄ G
+F ((A ˄ C) ˄ F) ˄ H
+F ((A ˄ D) ˄ E) ˄ G
+F ((A ˄ D) ˄ E) ˄ H
+F ((A ˄ D) ˄ F) ˄ G
+F ((A ˄ D) ˄ F) ˄ H
+F ((B ˄ C) ˄ E) ˄ G
+F ((B ˄ C) ˄ E) ˄ H
+F ((B ˄ C) ˄ F) ˄ G
+F ((B ˄ C) ˄ F) ˄ H
+F ((B ˄ D) ˄ E) ˄ G
+F ((B ˄ D) ˄ E) ˄ H
+F ((B ˄ D) ˄ F) ˄ G
+F ((B ˄ D) ˄ F) ˄ H

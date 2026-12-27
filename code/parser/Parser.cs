@@ -21,25 +21,33 @@ namespace SolverCsharp.code.parser
 
         // Aceita fórmulas assinadas ("T X" = X verdadeira, "F X" = X falsa). Sem sinal, a linha é premissa verdadeira (T).
         // "F → G" continua sendo o átomo F implicando G.
-        public static List<FormulaAssinada> ParseMulti(string entrada)
+        // Duplicatas são mantidas (o solver as ignora e o relatório as sinaliza); linhas inválidas vão para 'erros' em vez de sumirem em silêncio
+        public static List<FormulaAssinada> ParseMulti(string entrada, List<string>? erros = null)
         {
             var result = new List<FormulaAssinada>();
             if (string.IsNullOrWhiteSpace(entrada)) return result;
             
             var lines = entrada.Split('\n');
-            foreach(var line in lines)
+            for (int i = 0; i < lines.Length; i++)
             {
-                var f = ParseLinhaAssinada(line);
-                if (f != null && !result.Contains(f.Value)) result.Add(f.Value);
+                var texto = RemoverComentario(lines[i]);
+                if (texto.Length == 0) continue;
+
+                var f = ParseLinhaAssinada(texto);
+                if (f == null) erros?.Add($"Linha {i + 1}: '{texto}'");
+                else result.Add(f.Value);
             }
             return result;
         }
 
-        private static FormulaAssinada? ParseLinhaAssinada(string linha)
+        private static string RemoverComentario(string linha)
         {
             int commentIndex = linha.IndexOf('#');
-            var texto = (commentIndex != -1 ? linha.Substring(0, commentIndex) : linha).Trim();
+            return (commentIndex != -1 ? linha.Substring(0, commentIndex) : linha).Trim();
+        }
 
+        private static FormulaAssinada? ParseLinhaAssinada(string texto)
+        {
             var match = SinalRegex.Match(texto);
             var formula = Parse(match.Success ? match.Groups[2].Value : texto);
             if (formula == null) return null;

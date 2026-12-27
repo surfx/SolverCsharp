@@ -1,0 +1,11 @@
+T A ˅ B
+T C ˅ D
+T E ˅ F
+F (A ˄ C) ˄ E
+F (A ˄ C) ˄ F
+F (A ˄ D) ˄ E
+F (A ˄ D) ˄ F
+F (B ˄ C) ˄ E
+F (B ˄ C) ˄ F
+F (B ˄ D) ˄ E
+F (B ˄ D) ˄ F

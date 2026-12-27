@@ -2,7 +2,8 @@
 # Regressão: roda biblioteca/* e compara o estado final com scripts/regressao_esperado.txt.
 # Também valida a dupla negação e as regras assinadas (T/F) com casos mínimos.
 cd "$(dirname "$0")/.." || exit 1
-DLL=${1:-bin/Debug/net10.0/SolverCsharp.dll}
+DLL=${1:-bin/Release/net10.0/SolverCsharp.dll} # mesmo destino do build.sh/run.sh
+[ -f "$DLL" ] || { echo "DLL não encontrada: $DLL (rode scripts/build.sh ou informe o caminho)"; exit 1; }
 
 estado() { # $1 = conteúdo da entrada
   local d; d=$(mktemp -d)
@@ -25,7 +26,11 @@ confere "eliminação: F A˄B, T A, T B"        INCONSISTENTE 'F A ˄ B\nT A\nT 
 confere "ramificação: T A˅B satisfazível"    CONSISTENTE   'T A ˅ B\n'
 confere "ramificação: T A˅B, F A, F B"       INCONSISTENTE 'T A ˅ B\nF A\nF B\n'
 
-tmp=$(mktemp); scripts/../scripts/regressao_lib.sh "$DLL" "$tmp" 2>/dev/null
+tmp=$(mktemp); scripts/regressao_lib.sh "$DLL" "$tmp" 2>/dev/null
 diff -q scripts/regressao_esperado.txt "$tmp" >/dev/null && echo "ok   biblioteca/" || { echo "FALHA biblioteca/"; diff scripts/regressao_esperado.txt "$tmp"; falhas=$((falhas+1)); }
+# TIMEOUT esperado "passa" na comparação, mas indica instância que não termina no limite: avisa sem reprovar
+timeouts=$(grep -c ' TIMEOUT$' "$tmp")
+[ "$timeouts" -gt 0 ] && echo "aviso: $timeouts instância(s) em TIMEOUT (limite ${REGRESSAO_TIMEOUT:-25}s):" && grep ' TIMEOUT$' "$tmp"
 rm -f "$tmp"
+[ "$falhas" -gt 255 ] && falhas=255 # código de saída é módulo 256
 exit $falhas

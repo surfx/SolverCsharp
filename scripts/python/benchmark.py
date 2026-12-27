@@ -3,6 +3,7 @@
 
 import os
 import subprocess
+import tempfile
 import time
 import sys
 import numpy as np
@@ -28,46 +29,52 @@ except ImportError:
 # Base dir: SolverCsharp root (two levels up from scripts/python/)
 BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 BIB_DIR = os.path.join(BASE_DIR, "biblioteca")
+SCRIPTS_DIR = os.path.join(BASE_DIR, "scripts")
 RES_DIR = os.path.join(BASE_DIR, "resultados")
 ASSETS_DIR = os.path.join(BASE_DIR, "assets", "graficos")
 
-def run_solver(input_file, output_dir):
+def build_solver():
+    """Compila uma única vez; as execuções seguintes usam SOLVER_NO_BUILD/SOLVER_NO_CLEAN."""
+    result = subprocess.run([os.path.join(SCRIPTS_DIR, "build.sh")], cwd=SCRIPTS_DIR, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    if result.returncode != 0:
+        print(f"[ERRO] Falha na compilação:\n{result.stderr}")
+        sys.exit(1)
+
+def run_solver(input_file, output_dir, label):
     instance_name = os.path.splitext(os.path.basename(input_file))[0]
-    run_script = os.path.join(BASE_DIR, "scripts", "run.sh")
-    cmd = [run_script, input_file, os.path.abspath(output_dir), "--no-tree", "--no-logs"]
-    
-    if HAS_RICH:
-        with Progress(
-            SpinnerColumn(),
-            TextColumn("[bold blue]{task.description}"),
-            BarColumn(bar_width=None), # None faz a barra expandir para o width todo
-            TextColumn("[progress.percentage]{task.percentage:>3.0f}%"),
-            TimeElapsedColumn(),
-            console=console
-        ) as progress:
-            task = progress.add_task(f"Processando {instance_name}", total=None) # total=None cria animação de pulse
-            
+    cmd = [os.path.join(SCRIPTS_DIR, "run.sh"), input_file, os.path.abspath(output_dir), "--no-tree", "--no-logs"]
+    env = {**os.environ, "SOLVER_NO_BUILD": "1", "SOLVER_NO_CLEAN": "1"}
+
+    with tempfile.TemporaryFile() as stderr_file:
+        process = subprocess.Popen(cmd, cwd=SCRIPTS_DIR, env=env, stdout=subprocess.DEVNULL, stderr=stderr_file)
+        try:
+            wait_process(process, f"[{label}] Processando {instance_name}")
+        except KeyboardInterrupt:
+            # o Ctrl+C também chega ao solver (mesmo grupo de processos), que salva o checkpoint
+            print("\n⚠ Interrupção detectada. Aguardando o solver salvar o checkpoint...")
             try:
-                # Iniciamos o processo
-                process = subprocess.Popen(cmd, cwd=os.path.join(BASE_DIR, "scripts"), 
-                                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-                
-                # Enquanto o processo estiver rodando, a barra continuará pulsando
-                while process.poll() is None:
-                    time.sleep(0.5)
-                
-                return process.returncode == 0
-            except KeyboardInterrupt:
-                console.print(f"\n[bold yellow]⚠ Interrupção detectada. O solver salvará um checkpoint.[/]")
+                process.wait(timeout=30)
+            except subprocess.TimeoutExpired:
                 process.terminate()
-                sys.exit(0)
-    else:
-        # Fallback caso Rich não esteja disponível
-        print(f"  [EXECUTANDO] {instance_name}...", end="", flush=True)
-        start_time = time.time()
-        process = subprocess.Run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-        print(f" Concluído em {int(time.time() - start_time)}s.")
+            sys.exit(130)
+
+        if process.returncode != 0:
+            stderr_file.seek(0)
+            print(f"  [FALHA] {instance_name} (código {process.returncode}): {stderr_file.read().decode(errors='replace').strip()[-500:]}")
         return process.returncode == 0
+
+def wait_process(process, description):
+    if not HAS_RICH:
+        start_time = time.time()
+        print(f"  [EXECUTANDO] {description}...", end="", flush=True)
+        process.wait()
+        print(f" Concluído em {int(time.time() - start_time)}s.")
+        return
+    # sem total conhecido: a barra apenas pulsa enquanto o processo roda
+    with Progress(SpinnerColumn(), TextColumn("[bold blue]{task.description}"), BarColumn(bar_width=None), TimeElapsedColumn(), console=console) as progress:
+        progress.add_task(description, total=None)
+        while process.poll() is None:
+            time.sleep(0.5)
 
 def plot_graphs(family, df):
     if not HAS_PLOT_LIBS: return
@@ -106,8 +113,10 @@ def plot_graphs(family, df):
 def main():
     families = sorted([d for d in os.listdir(BIB_DIR) if os.path.isdir(os.path.join(BIB_DIR, d))])
     for i, f in enumerate(families): print(f"{i+1}. {f}")
-    choice = input("\nSelecione: ")
-    if not choice.isdigit() or int(choice) > len(families): return
+    choice = input("\nSelecione: ").strip()
+    if not choice.isdigit() or not 1 <= int(choice) <= len(families):
+        print("Opção inválida.")
+        return
     family = families[int(choice)-1]
     
     in_dir, out_dir = os.path.join(BIB_DIR, family), os.path.join(RES_DIR, family)
@@ -120,13 +129,20 @@ def main():
 
     instances = sorted([f for f in os.listdir(in_dir) if os.path.isfile(os.path.join(in_dir, f))])
     print(f"\nProcessando Família: {family}")
-    for inst in instances:
+    pending = [i for i in instances if os.path.splitext(i)[0] not in existing_logs]
+    if pending: build_solver()
+    failures = []
+    for pos, inst in enumerate(instances, 1):
         name = os.path.splitext(inst)[0]
         if name in existing_logs:
             if HAS_RICH: console.print(f"  [grey42][SKIPPED][/] {name}")
             else: print(f"  [SKIPPED] {name}")
             continue
-        run_solver(os.path.join(in_dir, inst), out_dir)
+        if not run_solver(os.path.join(in_dir, inst), out_dir, f"{pos}/{len(instances)}"):
+            failures.append(name)
+
+    if failures:
+        print(f"\n{len(failures)} instância(s) falharam: {', '.join(failures)}")
 
     if os.path.exists(csv_path):
         try:

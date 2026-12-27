@@ -3,77 +3,119 @@
 """
 Gerador de Instâncias para SolverCsharp
 ---------------------------------------
-Este script gera famílias de problemas lógicos para testar a performance e 
-o comportamento do solver em diferentes cenários.
+Gera famílias de problemas lógicos para testar a performance e o comportamento
+do solver em diferentes cenários.
 
 Uso:
-    python3 scripts/python/gen_instances.py
+    python3 scripts/python/gen_instances.py                      # todas as famílias
+    python3 scripts/python/gen_instances.py php --php 2 8        # só PHP, de 2 a 8 pombos
+    python3 scripts/python/gen_instances.py -o /tmp/biblioteca   # outra pasta de saída
 
-Principais Famílias:
-    - PHP: Princípio da Casa dos Pombos (Pombos > Casas = Inconsistente).
-    - Fibonacci: Cadeias de bi-implicações para testar profundidade e dependências.
-    - Estresse: Problemas que forçam a explosão exponencial de ramos via PB.
+Famílias:
+    - php: Princípio da Casa dos Pombos (Pombos > Casas = INCONSISTENTE).
+    - fibonacci: Cadeia de bi-implicações F(n) ↔ (F(n-1) ˄ F(n-2)) para testar
+      profundidade e dependências.
+    - estresse: Problemas que forçam a explosão exponencial de ramos via PB.
 """
 
-import os
+import argparse
+from pathlib import Path
+from typing import Callable, Iterable, List
 
-# Base dir: SolverCsharp root/biblioteca (two levels up from scripts/python/)
-BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "biblioteca"))
+# Raiz do SolverCsharp/biblioteca (dois níveis acima de scripts/python/)
+DEFAULT_OUT_DIR = Path(__file__).resolve().parents[2] / "biblioteca"
 
-def gen_php(n):
-    m = n - 1
-    os.makedirs(f"{BASE_DIR}/php", exist_ok=True)
-    filename = f"{BASE_DIR}/php/php_{n:02d}_{m:02d}"
-    with open(filename, "w", encoding="utf-8") as f:
-        f.write(f"# Pigeonhole Principle ({n} pombos, {m} casas)\n")
-        f.write("# Esperado: INCONSISTENTE\n\n")
-        
-        for i in range(1, n + 1):
-            line = " ˅ ".join([f"P{i}{j}" for j in range(1, m + 1)])
-            f.write(line + "\n")
-            
-        f.write("\n# Restrições de colisão\n")
-        for j in range(1, m + 1):
-            for i in range(1, n + 1):
-                for k in range(i + 1, n + 1):
-                    f.write(f"¬(P{i}{j} ˄ P{k}{j})\n")
+DEFAULT_PHP_RANGE = (2, 12)
+DEFAULT_FIBONACCI = [5, 10, 15, 20]
+DEFAULT_EXPLOSION = [10, 15, 20]
 
-def gen_fibonacci(n):
-    os.makedirs(f"{BASE_DIR}/fibonacci", exist_ok=True)
-    filename = f"{BASE_DIR}/fibonacci/fib_{n:02d}"
-    with open(filename, "w", encoding="utf-8") as f:
-        f.write(f"# Sequência de Fibonacci Lógica (N={n})\n")
-        f.write("# F(n) <-> (F(n-1) ^ F(n-2))\n")
-        f.write("# Esperado: INCONSISTENTE\n\n")
-        
-        for i in range(n, 1, -1):
-            f.write(f"F{i} ↔ (F{i-1} ˄ F{i-2})\n")
-            
-        f.write("\n# Disjunções para forçar PB\n")
-        f.write("F1 ˅ G1\nF0 ˅ G0\nG1 ˅ H1\nG0 ˅ H0\n")
-        f.write(f"F{n}\n¬H1\n¬H0\n")
+AVISO_GERADO = "# Gerado automaticamente por scripts/python/gen_instances.py"
 
-def gen_explosion(n):
-    os.makedirs(f"{BASE_DIR}/estresse", exist_ok=True)
-    filename = f"{BASE_DIR}/estresse/pb_exp_{n:02d}"
-    with open(filename, "w", encoding="utf-8") as f:
-        f.write(f"# Explosão de Bifurcações (PB) - N={n}\n")
-        f.write(f"# Causa {n} bifurcações em sequência (2^{n} ramos)\n")
-        f.write("# Esperado: INCONSISTENTE\n\n")
-        for i in range(1, n + 1):
-            f.write(f"P{i} ˅ Q{i}\n")
-        f.write("¬P1\n¬Q1\n")
 
-# Generate PHP
-for i in range(2, 13):
-    gen_php(i)
+def write_instance(out_dir: Path, family: str, name: str, header: Iterable[str], body: Iterable[str]) -> Path:
+    """Grava uma instância em <out_dir>/<family>/<name> (UTF-8, LF)."""
+    family_dir = out_dir / family
+    family_dir.mkdir(parents=True, exist_ok=True)
+    path = family_dir / name
+    lines = [*(f"# {h}" for h in header), AVISO_GERADO, "", *body]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    return path
 
-# Generate Fibonacci
-for i in [5, 10, 15, 20]:
-    gen_fibonacci(i)
 
-# Generate Explosion
-for i in [10, 15, 20]:
-    gen_explosion(i)
+def php_clauses(pigeons: int, holes: int) -> List[str]:
+    # O separador "_" evita ambiguidade entre P1_11 e P11_1 quando há 10 ou mais pombos/casas.
+    def var(pigeon: int, hole: int) -> str:
+        return f"P{pigeon}_{hole}"
 
-print("Instancias geradas com sucesso!")
+    cada_pombo_em_uma_casa = [" ˅ ".join(var(i, j) for j in range(1, holes + 1)) for i in range(1, pigeons + 1)]
+    colisoes = [
+        f"¬({var(i, j)} ˄ {var(k, j)})"
+        for j in range(1, holes + 1)
+        for i in range(1, pigeons + 1)
+        for k in range(i + 1, pigeons + 1)
+    ]
+    return [*cada_pombo_em_uma_casa, "", "# Restrições de colisão", *colisoes]
+
+
+def gen_php(out_dir: Path, n: int) -> Path:
+    holes = n - 1
+    return write_instance(
+        out_dir, "php", f"php_{n:02d}_{holes:02d}",
+        [f"Pigeonhole Principle ({n} pombos, {holes} casas)", "Esperado: INCONSISTENTE"],
+        php_clauses(n, holes),
+    )
+
+
+def gen_fibonacci(out_dir: Path, n: int) -> Path:
+    body = [f"F{i} ↔ (F{i - 1} ˄ F{i - 2})" for i in range(n, 1, -1)]
+    body += ["", "# Disjunções para forçar PB", "F1 ˅ G1", "F0 ˅ G0", "G1 ˅ H1", "G0 ˅ H0", f"F{n}", "¬H1", "¬H0"]
+    return write_instance(
+        out_dir, "fibonacci", f"fib_{n:02d}",
+        [f"Cadeia lógica estilo Fibonacci (N={n})", "F(n) <-> (F(n-1) ^ F(n-2))", "Esperado: INCONSISTENTE"],
+        body,
+    )
+
+
+def gen_explosion(out_dir: Path, n: int) -> Path:
+    body = [f"P{i} ˅ Q{i}" for i in range(1, n + 1)] + ["¬P1", "¬Q1"]
+    return write_instance(
+        out_dir, "estresse", f"pb_exp_{n:02d}",
+        [f"Explosão de Bifurcações (PB) - N={n}", f"Causa {n} bifurcações em sequência (2^{n} ramos)", "Esperado: INCONSISTENTE"],
+        body,
+    )
+
+
+def generate(out_dir: Path, gen: Callable[[Path, int], Path], sizes: Iterable[int]) -> None:
+    for n in sizes:
+        print(f"  {gen(out_dir, n)}")
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Gera instâncias para o SolverCsharp.")
+    parser.add_argument("families", nargs="*", choices=["php", "fibonacci", "estresse"],
+                        help="famílias a gerar (padrão: todas)")
+    parser.add_argument("-o", "--out", type=Path, default=DEFAULT_OUT_DIR, help="pasta de saída (padrão: biblioteca/)")
+    parser.add_argument("--php", nargs=2, type=int, metavar=("MIN", "MAX"), default=DEFAULT_PHP_RANGE,
+                        help="intervalo (inclusivo) de pombos do PHP")
+    parser.add_argument("--fib", nargs="+", type=int, default=DEFAULT_FIBONACCI, help="valores de N para fibonacci")
+    parser.add_argument("--exp", nargs="+", type=int, default=DEFAULT_EXPLOSION, help="valores de N para estresse")
+    return parser.parse_args()
+
+
+def main() -> None:
+    args = parse_args()
+    selected = set(args.families) or {"php", "fibonacci", "estresse"}
+    out_dir = args.out.resolve()
+
+    if "php" in selected:
+        generate(out_dir, gen_php, range(args.php[0], args.php[1] + 1))
+    if "fibonacci" in selected:
+        generate(out_dir, gen_fibonacci, args.fib)
+    if "estresse" in selected:
+        generate(out_dir, gen_explosion, args.exp)
+
+    print("Instancias geradas com sucesso!")
+
+
+if __name__ == "__main__":
+    main()

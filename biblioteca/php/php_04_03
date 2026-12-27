@@ -1,27 +1,28 @@
 # Pigeonhole Principle (4 pombos, 3 casas)
 # Esperado: INCONSISTENTE
+# Gerado automaticamente por scripts/python/gen_instances.py
 
-P11 ˅ P12 ˅ P13
-P21 ˅ P22 ˅ P23
-P31 ˅ P32 ˅ P33
-P41 ˅ P42 ˅ P43
+P1_1 ˅ P1_2 ˅ P1_3
+P2_1 ˅ P2_2 ˅ P2_3
+P3_1 ˅ P3_2 ˅ P3_3
+P4_1 ˅ P4_2 ˅ P4_3
 
 # Restrições de colisão
-¬(P11 ˄ P21)
-¬(P11 ˄ P31)
-¬(P11 ˄ P41)
-¬(P21 ˄ P31)
-¬(P21 ˄ P41)
-¬(P31 ˄ P41)
-¬(P12 ˄ P22)
-¬(P12 ˄ P32)
-¬(P12 ˄ P42)
-¬(P22 ˄ P32)
-¬(P22 ˄ P42)
-¬(P32 ˄ P42)
-¬(P13 ˄ P23)
-¬(P13 ˄ P33)
-¬(P13 ˄ P43)
-¬(P23 ˄ P33)
-¬(P23 ˄ P43)
-¬(P33 ˄ P43)
+¬(P1_1 ˄ P2_1)
+¬(P1_1 ˄ P3_1)
+¬(P1_1 ˄ P4_1)
+¬(P2_1 ˄ P3_1)
+¬(P2_1 ˄ P4_1)
+¬(P3_1 ˄ P4_1)
+¬(P1_2 ˄ P2_2)
+¬(P1_2 ˄ P3_2)
+¬(P1_2 ˄ P4_2)
+¬(P2_2 ˄ P3_2)
+¬(P2_2 ˄ P4_2)
+¬(P3_2 ˄ P4_2)
+¬(P1_3 ˄ P2_3)
+¬(P1_3 ˄ P3_3)
+¬(P1_3 ˄ P4_3)
+¬(P2_3 ˄ P3_3)
+¬(P2_3 ˄ P4_3)
+¬(P3_3 ˄ P4_3)

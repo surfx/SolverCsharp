@@ -1,8 +1,9 @@
 # Pigeonhole Principle (2 pombos, 1 casas)
 # Esperado: INCONSISTENTE
+# Gerado automaticamente por scripts/python/gen_instances.py
 
-P11
-P21
+P1_1
+P2_1
 
 # Restrições de colisão
-¬(P11 ˄ P21)
+¬(P1_1 ˄ P2_1)

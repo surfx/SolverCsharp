@@ -1,6 +1,7 @@
-# Sequência de Fibonacci Lógica (N=15)
+# Cadeia lógica estilo Fibonacci (N=15)
 # F(n) <-> (F(n-1) ^ F(n-2))
 # Esperado: INCONSISTENTE
+# Gerado automaticamente por scripts/python/gen_instances.py
 
 F15 ↔ (F14 ˄ F13)
 F14 ↔ (F13 ˄ F12)

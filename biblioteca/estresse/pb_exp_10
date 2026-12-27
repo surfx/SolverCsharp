@@ -1,6 +1,7 @@
 # Explosão de Bifurcações (PB) - N=10
 # Causa 10 bifurcações em sequência (2^10 ramos)
 # Esperado: INCONSISTENTE
+# Gerado automaticamente por scripts/python/gen_instances.py
 
 P1 ˅ Q1
 P2 ˅ Q2

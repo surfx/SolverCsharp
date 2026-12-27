@@ -5,7 +5,7 @@ using System;
 using System.Linq;
 using System.Collections.Generic;
 
-namespace SolverGemini.code.logic
+namespace SolverCsharp.code.logic
 {
     public static class GpuAcceleration
     {

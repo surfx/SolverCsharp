@@ -1,11 +1,11 @@
 #!/bin/bash
 
-# SolverGemini - Script de Execução Híbrida (GUI/CLI)
+# SolverCsharp - Script de Execução Híbrida (GUI/CLI)
 
-clear
+
 
 # 1. Encerrar instâncias anteriores para evitar conflitos de arquivos
-echo "Encerrando instâncias do SolverGemini..."
+echo "Encerrando instâncias do SolverCsharp..."
 ./kill.sh > /dev/null 2>&1
 
 # 2. Limpar logs e dumps antes de começar
@@ -15,7 +15,7 @@ rm -rf ../bin/Release/net10.0/dumps/*
 
 # 3. Compilar em modo Release
 echo "Compilando projeto..."
-dotnet build ../SolverGemini.csproj -c Release -v q
+dotnet build ../SolverCsharp.csproj -c Release -v q
 
 if [ $? -ne 0 ]; then
     echo "Erro na compilação!"
@@ -23,7 +23,7 @@ if [ $? -ne 0 ]; then
 fi
 
 # 4. Determinar modo de execução
-EXE="../bin/Release/net10.0/SolverGemini"
+EXE="../bin/Release/net10.0/SolverCsharp"
 
 if [ $# -ge 2 ]; then
     # MODO CLI

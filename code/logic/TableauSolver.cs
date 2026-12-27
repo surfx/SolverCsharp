@@ -1,4 +1,5 @@
-using SolverGemini.code.models;
+using SolverCsharp.code.models;
+using SolverCsharp.code.parser;
 using System.Diagnostics;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -9,7 +10,7 @@ using System.Threading.Tasks;
 using System.Text;
 using System;
 
-namespace SolverGemini.code.logic
+namespace SolverCsharp.code.logic
 {
     public class TableauSolver
     {
@@ -19,12 +20,17 @@ namespace SolverGemini.code.logic
         private int _totalNodes = 0;
         private int _linearApplied = 0;
         private int _eliminationApplied = 0;
+        private const int CheckpointVersion = 2;
 
         private Stopwatch _stopwatch = new();
         private Stopwatch _throttle = new();
         private ConcurrentBag<TableauFormula> _allDerivedFormulas = new();
-        private ConcurrentDictionary<(AtomoConector formula, string rule, string parents), TableauFormula> _formulaCache = new();
+        private ConcurrentDictionary<(FormulaAssinada assinada, string rule, string parents), TableauFormula> _formulaCache = new();
         private bool _earlyStopped = false;
+
+        // Dicionário para rastrear todos os jobs ativos (na fila ou sendo processados)
+        // Isso é crucial para o checkpoint não perder ramos em processamento.
+        private ConcurrentDictionary<BranchJob, byte> _activeJobs = new();
 
         public event System.Action<int>? OnProgress;
 
@@ -33,22 +39,20 @@ namespace SolverGemini.code.logic
             Logger.Info("TableauSolver: Instanciado.");
         }
 
-        private TableauFormula GetOrAddFormula(AtomoConector formula, string rule, List<int>? parents = null)
+        private TableauFormula GetOrAddFormula(FormulaAssinada assinada, string rule, List<int>? parents = null, int? number = null)
         {
             var parentsKey = parents == null || parents.Count == 0 
                 ? "" 
                 : string.Join(",", parents.OrderBy(x => x));
             
-            var key = (formula, rule, parentsKey);
+            var key = (assinada, rule, parentsKey);
             
             return _formulaCache.GetOrAdd(key, k => {
-                var tf = new TableauFormula(Interlocked.Increment(ref _formulaCounter), k.formula, k.rule, parents);
+                var tf = new TableauFormula(number ?? Interlocked.Increment(ref _formulaCounter), k.assinada, k.rule, parents);
                 _allDerivedFormulas.Add(tf);
                 return tf;
             });
         }
-        
-        // ... (rest of the class)
         
         public class SolverResult
         {
@@ -73,7 +77,7 @@ namespace SolverGemini.code.logic
             {
                 var sb = new StringBuilder();
                 sb.AppendLine("======================================================================");
-                sb.AppendLine("                 SOLVER GEMINI - RELATÓRIO TÉCNICO                   ");
+                sb.AppendLine("                 SOLVER CSHARP - RELATÓRIO TÉCNICO                   ");
                 sb.AppendLine("======================================================================");
                 sb.AppendLine($"[FAMÍLIA]      {Family}");
                 sb.AppendLine($"[TEMPO]        Duração: {TimeSpentMs}ms ({TimeSpentMs} ms)");
@@ -116,12 +120,11 @@ namespace SolverGemini.code.logic
                 sb.AppendLine("----------------------------------------------------------------------");
                 sb.AppendLine("PASSOS DA PROVA (DERIVAÇÕES):");
 
-                // Se houver muitas derivações, limitamos para evitar OOM no StringBuilder
                 int limit = 50000;
                 var derivationsToShow = Derivations.Take(limit).ToList();
                 
                 foreach (var f in derivationsToShow) {
-                    string strForm = f.Formula?.ToString() ?? "???";
+                    string strForm = f.Formula != null ? f.Signed : "???";
                     string baseInfo = $"{f.Number}: {strForm}".PadRight(43);
                     
                     string ruleText = f.RuleApplied ?? "Premissa";
@@ -147,10 +150,10 @@ namespace SolverGemini.code.logic
             public TableauNode Node { get; set; }
             public List<TableauFormula> LocalFormulas { get; set; } 
             public Queue<TableauFormula> Agenda { get; set; }
-            public HashSet<AtomoConector> PathAtoms { get; set; } 
+            public HashSet<FormulaAssinada> PathAtoms { get; set; } 
             public int Depth { get; set; }
 
-            public BranchJob(TableauNode node, List<TableauFormula> local, Queue<TableauFormula> agenda, HashSet<AtomoConector> pathAtoms, int depth)
+            public BranchJob(TableauNode node, List<TableauFormula> local, Queue<TableauFormula> agenda, HashSet<FormulaAssinada> pathAtoms, int depth)
             {
                 Node = node; LocalFormulas = local; Agenda = agenda; PathAtoms = pathAtoms; Depth = depth;
             }
@@ -158,33 +161,44 @@ namespace SolverGemini.code.logic
 
         private ConcurrentQueue<BranchJob> _gpuBatchQueue = new();
 
-        public async Task<SolverResult> SolveAsync(List<AtomoConector> initialFormulas, bool stopOnSat = false, CancellationToken externalCt = default, string family = "N/D")
+        public async Task<SolverResult> SolveAsync(List<FormulaAssinada> initialFormulas, bool stopOnSat = false, CancellationToken externalCt = default, string family = "N/D", string? checkpointPath = null)
         {
             Logger.Info($"Solver: SolveAsync iniciado. Formulas={initialFormulas.Count}, StopOnSat={stopOnSat}");
             
             _formulaCounter = 1; _bifurcations = 0; _maxReachedDepth = 0; _totalNodes = 1;
             _linearApplied = 0; _eliminationApplied = 0;
             _allDerivedFormulas = new ConcurrentBag<TableauFormula>();
-            _formulaCache = new ConcurrentDictionary<(AtomoConector formula, string rule, string parents), TableauFormula>();
+            _formulaCache = new ConcurrentDictionary<(FormulaAssinada assinada, string rule, string parents), TableauFormula>();
+            _activeJobs.Clear();
             _earlyStopped = false;
             _gpuBatchQueue.Clear();
             _stopwatch.Restart(); _throttle.Restart();
             
             TableauNode root = new TableauNode();
-            var rootAgenda = new Queue<TableauFormula>();
-            var rootLocal = new List<TableauFormula>();
-            var rootPathAtoms = new HashSet<AtomoConector>();
+            var jobStack = new ConcurrentStack<BranchJob>();
 
-            foreach (var f in initialFormulas) {
-                var tf = GetOrAddFormula(f, "Premissa");
-                root.Formulas.Add(tf); rootLocal.Add(tf); rootAgenda.Enqueue(tf);
-                rootPathAtoms.Add(f);
+            if (checkpointPath != null && File.Exists(checkpointPath) && LoadCheckpoint(checkpointPath, root, jobStack))
+            {
+                Logger.Info($"Solver: Checkpoint carregado. Ramos pendentes: {jobStack.Count}");
+                foreach(var job in jobStack) _activeJobs.TryAdd(job, 0);
+            }
+            else
+            {
+                var rootAgenda = new Queue<TableauFormula>();
+                var rootLocal = new List<TableauFormula>();
+                var rootPathAtoms = new HashSet<FormulaAssinada>();
+
+                foreach (var f in initialFormulas) {
+                    if (!rootPathAtoms.Add(f)) continue;
+                    var tf = GetOrAddFormula(f, "Premissa");
+                    root.Formulas.Add(tf); rootLocal.Add(tf); rootAgenda.Enqueue(tf);
+                }
+                var rootJob = new BranchJob(root, rootLocal, rootAgenda, rootPathAtoms, 0);
+                jobStack.Push(rootJob);
+                _activeJobs.TryAdd(rootJob, 0);
             }
 
-            var jobStack = new ConcurrentStack<BranchJob>();
-            jobStack.Push(new BranchJob(root, rootLocal, rootAgenda, rootPathAtoms, 0));
-            
-            int pendingWork = 1; 
+            int pendingWork = jobStack.Count; 
             var completionTcs = new TaskCompletionSource<bool>();
             using var internalCts = CancellationTokenSource.CreateLinkedTokenSource(externalCt);
             
@@ -203,15 +217,13 @@ namespace SolverGemini.code.logic
                     {
                         var paths = new int[batchList.Count][];
                         for (int i = 0; i < batchList.Count; i++) {
-                            // Convert path to ints (ID and -ID for negated)
-                            paths[i] = batchList[i].PathAtoms.Select(a => a.IsNegado ? -a.Id : a.Id).ToArray();
+                            paths[i] = batchList[i].PathAtoms.Select(a => a.Sinal ? a.Formula.Id : -a.Formula.Id).ToArray();
                         }
                         
                         var results = GpuAcceleration.BatchCheckConflicts(paths);
                         for (int i = 0; i < results.Length; i++) {
                             if (results[i] == 1) {
                                 batchList[i].Node.IsClosed = true;
-                                // In GPU mode, we don't have the exact negated formula references right away, we just close the node.
                                 batchList[i].Node.RuleApplied += " [GPU Closed]";
                             }
                         }
@@ -219,8 +231,16 @@ namespace SolverGemini.code.logic
                     }
                     else
                     {
-                        if (Volatile.Read(ref pendingWork) > 0) Thread.Sleep(2); // Wait for batch to fill
+                        if (Volatile.Read(ref pendingWork) > 0) Thread.Sleep(2);
                     }
+                }
+            });
+
+            // Timer para salvamento periódico de checkpoint
+            var checkpointTimer = Task.Run(async () => {
+                while (!internalCts.Token.IsCancellationRequested && Volatile.Read(ref pendingWork) > 0) {
+                    try { await Task.Delay(120000, internalCts.Token); } catch (OperationCanceledException) { break; } // Checkpoint a cada 2 min
+                    if (checkpointPath != null) SaveCheckpoint(checkpointPath);
                 }
             });
 
@@ -232,11 +252,14 @@ namespace SolverGemini.code.logic
                         if (jobStack.TryPop(out var job)) {
                             try {
                                 ProcessJob(job, jobStack, ref pendingWork, stopOnSat, internalCts, token);
+                            } catch (OperationCanceledException) {
+                                // Job interrompido permanece em _activeJobs e em pendingWork para entrar no checkpoint
+                                break;
                             } catch (Exception ex) {
-                                if (!(ex is OperationCanceledException)) Logger.Error("Solver: Erro no Worker", ex);
-                            } finally {
-                                if (Interlocked.Decrement(ref pendingWork) == 0) completionTcs.TrySetResult(true);
+                                Logger.Error("Solver: Erro no Worker", ex);
                             }
+                            _activeJobs.TryRemove(job, out _);
+                            if (Interlocked.Decrement(ref pendingWork) == 0) completionTcs.TrySetResult(true);
                         } else {
                             if (Volatile.Read(ref pendingWork) == 0) break;
                             Thread.Sleep(1);
@@ -245,13 +268,26 @@ namespace SolverGemini.code.logic
                 });
             }
 
-            try { await completionTcs.Task.WaitAsync(externalCt); } catch (OperationCanceledException) { Logger.Info("Solver: Operação cancelada externamente."); internalCts.Cancel(); } catch {}
+            try { await completionTcs.Task.WaitAsync(externalCt); } 
+            catch (OperationCanceledException) { 
+                Logger.Info("Solver: Operação pausada/cancelada. Salvando estado final..."); 
+                if (checkpointPath != null) SaveCheckpoint(checkpointPath);
+                internalCts.Cancel(); 
+            } 
+            catch (Exception ex) {
+                Logger.Error("Solver: Erro inesperado no loop principal", ex);
+            }
             
             internalCts.Cancel(); 
             _stopwatch.Stop();
 
             int open = 0, closed = 0;
             AnalyzeTree(root, ref open, ref closed);
+
+            if (completionTcs.Task.IsCompleted && !externalCt.IsCancellationRequested && checkpointPath != null && File.Exists(checkpointPath))
+            {
+                File.Delete(checkpointPath);
+            }
 
             var derivations = _allDerivedFormulas.OrderBy(x => x.Number).ToList();
 
@@ -274,136 +310,262 @@ namespace SolverGemini.code.logic
                 Log = $"Resultado: {(open > 0 ? "CONSISTENTE" : "INCONSISTENTE")} | Ramos: {open}A/{closed}F | Tempo: {_stopwatch.ElapsedMilliseconds}ms"
             };
 
-            Logger.Info("Solver: SolveAsync concluído e resultado montado.");
             return result;
+        }
+
+        private void SaveCheckpoint(string path)
+        {
+            try
+            {
+                var dir = Path.GetDirectoryName(path);
+                if (dir != null && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+
+                using var fs = new FileStream(path + ".tmp", FileMode.Create);
+                using var bw = new BinaryWriter(fs);
+
+                bw.Write(CheckpointVersion);
+                bw.Write(_formulaCounter);
+                bw.Write(_bifurcations);
+                bw.Write(_maxReachedDepth);
+                bw.Write(_totalNodes);
+                bw.Write(_linearApplied);
+                bw.Write(_eliminationApplied);
+
+                // Pegar snapshot de todos os jobs ativos (pendentes + em processamento)
+                var activeJobs = _activeJobs.Keys.ToList();
+                bw.Write(activeJobs.Count);
+                
+                foreach (var job in activeJobs)
+                {
+                    // BLOQUEAR O JOB para garantir que as listas não sejam alteradas durante a escrita
+                    lock (job)
+                    {
+                        bw.Write(job.Node.GetPathFromRoot());
+                        bw.Write(job.Depth);
+                        
+                        bw.Write(job.LocalFormulas.Count);
+                        foreach (var lf in job.LocalFormulas)
+                        {
+                            bw.Write(lf.Number);
+                            bw.Write(lf.Sign);
+                            bw.Write(lf.Formula.ToString());
+                            bw.Write(lf.RuleApplied ?? "");
+                            bw.Write(lf.UsedFormulas.Count);
+                            foreach (var u in lf.UsedFormulas) bw.Write(u);
+                        }
+
+                        bw.Write(job.Agenda.Count);
+                        foreach (var af in job.Agenda)
+                        {
+                            bw.Write(af.Number);
+                            bw.Write(af.Sign);
+                            bw.Write(af.Formula.ToString());
+                            bw.Write(af.RuleApplied ?? "");
+                            bw.Write(af.UsedFormulas.Count);
+                            foreach (var u in af.UsedFormulas) bw.Write(u);
+                        }
+                    }
+                }
+                bw.Flush();
+                fs.Close();
+                if (File.Exists(path)) File.Delete(path);
+                File.Move(path + ".tmp", path);
+            }
+            catch (Exception ex) { Logger.Error("Solver: Erro ao salvar checkpoint", ex); }
+        }
+
+        private bool LoadCheckpoint(string path, TableauNode root, ConcurrentStack<BranchJob> stack)
+        {
+            try
+            {
+                using var fs = new FileStream(path, FileMode.Open);
+                using var br = new BinaryReader(fs);
+
+                if (br.ReadInt32() != CheckpointVersion) throw new InvalidDataException("Versão de checkpoint incompatível");
+
+                _formulaCounter = br.ReadInt32();
+                _bifurcations = br.ReadInt32();
+                _maxReachedDepth = br.ReadInt32();
+                _totalNodes = br.ReadInt32();
+                _linearApplied = br.ReadInt32();
+                _eliminationApplied = br.ReadInt32();
+
+                int jobCount = br.ReadInt32();
+                for (int i = 0; i < jobCount; i++)
+                {
+                    string nodePath = br.ReadString();
+                    int depth = br.ReadInt32();
+                    
+                    var node = ReconstructNodeStructure(root, nodePath);
+                    
+                    var local = new List<TableauFormula>();
+                    int lfCount = br.ReadInt32();
+                    for (int j = 0; j < lfCount; j++) {
+                        var tf = ReadFormula(br);
+                        local.Add(tf);
+                        if (!node.Formulas.Any(f => f.Number == tf.Number)) node.Formulas.Add(tf);
+                    }
+
+                    var agenda = new Queue<TableauFormula>();
+                    int afCount = br.ReadInt32();
+                    for (int j = 0; j < afCount; j++) agenda.Enqueue(ReadFormula(br));
+
+                    var pathAtoms = new HashSet<FormulaAssinada>();
+                    foreach(var f in GetAllFormulasInPath(node, local)) pathAtoms.Add(f.Assinada);
+
+                    stack.Push(new BranchJob(node, local, agenda, pathAtoms, depth));
+                }
+                return !stack.IsEmpty;
+            }
+            catch (Exception ex) {
+                Logger.Error("Solver: Erro ao carregar checkpoint; reiniciando a prova do zero", ex);
+                stack.Clear();
+                root.Formulas.Clear(); root.LeftChild = null; root.RightChild = null;
+                _formulaCounter = 1; _bifurcations = 0; _maxReachedDepth = 0; _totalNodes = 1;
+                _linearApplied = 0; _eliminationApplied = 0;
+                _allDerivedFormulas = new ConcurrentBag<TableauFormula>();
+                _formulaCache = new ConcurrentDictionary<(FormulaAssinada assinada, string rule, string parents), TableauFormula>();
+                return false;
+            }
+        }
+
+        private TableauFormula ReadFormula(BinaryReader br)
+        {
+            int num = br.ReadInt32();
+            bool sinal = br.ReadBoolean();
+            string formStr = br.ReadString();
+            string rule = br.ReadString();
+            int usedCount = br.ReadInt32();
+            var used = new List<int>();
+            for (int k = 0; k < usedCount; k++) used.Add(br.ReadInt32());
+
+            var formula = Parser.Parse(formStr) ?? throw new Exception("Falha ao reconstruir formula");
+            return GetOrAddFormula(new FormulaAssinada(sinal, formula), rule, used, num);
+        }
+
+        private TableauNode ReconstructNodeStructure(TableauNode root, string path)
+        {
+            if (path == "root") return root;
+            var parts = path.Split('/');
+            var cur = root;
+            foreach (var p in parts)
+            {
+                if (p == "L") {
+                    if (cur.LeftChild == null) cur.LeftChild = new TableauNode(cur);
+                    cur = cur.LeftChild;
+                } else if (p == "R") {
+                    if (cur.RightChild == null) cur.RightChild = new TableauNode(cur);
+                    cur = cur.RightChild;
+                }
+            }
+            return cur;
         }
 
         private void ProcessJob(BranchJob job, ConcurrentStack<BranchJob> stack, ref int pendingWork, bool stopOnSat, CancellationTokenSource cts, CancellationToken token)
         {
             if (token.IsCancellationRequested) throw new OperationCanceledException(token);
             
-            if (job.Depth > _maxReachedDepth) { lock(this) { if (job.Depth > _maxReachedDepth) _maxReachedDepth = job.Depth; } }
-            if (job.Depth > 1500) return;
-
-            var pathList = GetAllFormulasInPath(job.Node, job.LocalFormulas).ToList();
-
-            while (job.Agenda.Count > 0)
+            // LOCK DO JOB para evitar que o salvamento de checkpoint ocorra enquanto o worker modifica as listas
+            lock (job)
             {
-                if (token.IsCancellationRequested) throw new OperationCanceledException(token);
-                var current = job.Agenda.Dequeue();
+                if (job.Depth > _maxReachedDepth) { lock(this) { if (job.Depth > _maxReachedDepth) _maxReachedDepth = job.Depth; } }
 
-                var negAtom = FormulaFactory.Negate(current.Formula);
-                if (job.PathAtoms.Contains(negAtom)) {
-                    var negFormula = pathList.FirstOrDefault(x => x.Formula == negAtom);
-                    job.Node.IsClosed = true;
-                    if (negFormula != null) job.Node.ClosedBy = new List<int> { current.Number, negFormula.Number };
-                    return;
-                }
+                var pathList = GetAllFormulasInPath(job.Node, job.LocalFormulas).ToList();
 
-                var linear = GetLinear(current.Formula);
-                foreach (var der in linear) {
-                    if (!job.PathAtoms.Contains(der)) {
+                while (job.Agenda.Count > 0)
+                {
+                    if (token.IsCancellationRequested) throw new OperationCanceledException(token);
+                    var current = job.Agenda.Dequeue();
+
+                    if (this.CloseIfContradiction(job, pathList, current)) return;
+
+                    foreach (var der in GetLinear(current.Assinada)) {
+                        if (job.PathAtoms.Contains(der)) continue;
+
                         Interlocked.Increment(ref _linearApplied);
-                        var tf = GetOrAddFormula(der, "Linear", new List<int> { current.Number });
-                        job.Node.Formulas.Add(tf); job.LocalFormulas.Add(tf); job.Agenda.Enqueue(tf);
-                        job.PathAtoms.Add(der);
-                        pathList.Add(tf);
-                        
-                        var derNegAtom = FormulaFactory.Negate(der);
-                        if (job.PathAtoms.Contains(derNegAtom)) {
-                            var negFormula2 = pathList.FirstOrDefault(x => x.Formula == derNegAtom);
-                            job.Node.IsClosed = true; 
-                            if (negFormula2 != null) job.Node.ClosedBy = new List<int> { tf.Number, negFormula2.Number };
-                            return; 
-                        }
+                        var tf = this.AddDerived(job, pathList, der, "Linear", new List<int> { current.Number });
+                        if (this.CloseIfContradiction(job, pathList, tf)) return;
                     }
-                }
 
-                for (int i = 0; i < pathList.Count; i++) {
-                    var der = GetBinary(current.Formula, pathList[i].Formula) ?? GetBinary(pathList[i].Formula, current.Formula);
-                    if (der != null && !job.PathAtoms.Contains(der)) {
+                    for (int i = 0; i < pathList.Count; i++) {
+                        var der = GetBinary(current.Assinada, pathList[i].Assinada) ?? GetBinary(pathList[i].Assinada, current.Assinada);
+                        if (der == null || job.PathAtoms.Contains(der.Value)) continue;
+
                         Interlocked.Increment(ref _eliminationApplied);
-                        var tf = GetOrAddFormula(der, "Eliminação", new List<int> { current.Number, pathList[i].Number });
-                        job.Node.Formulas.Add(tf); job.LocalFormulas.Add(tf); job.Agenda.Enqueue(tf);
-                        job.PathAtoms.Add(der);
-                        pathList.Add(tf);
-                        
-                        var derNegAtom2 = FormulaFactory.Negate(der);
-                        if (job.PathAtoms.Contains(derNegAtom2)) { 
-                            var negFormula3 = pathList.FirstOrDefault(x => x.Formula == derNegAtom2);
-                            job.Node.IsClosed = true;
-                            if (negFormula3 != null) job.Node.ClosedBy = new List<int> { tf.Number, negFormula3.Number };
-                            return; 
-                        }
+                        var tf = this.AddDerived(job, pathList, der.Value, "Eliminação", new List<int> { current.Number, pathList[i].Number });
+                        if (this.CloseIfContradiction(job, pathList, tf)) return;
                     }
                 }
-            }
 
-            if (!job.Node.IsClosed)
-            {
-                // If branch is exceptionally deep, queue it for a parallel GPU contradiction scan
-                if (GpuAcceleration.IsAvailable && job.Depth > 200 && job.PathAtoms.Count > 100) {
-                    _gpuBatchQueue.Enqueue(job);
-                }
-
-                AtomoConector? atom = null;
-                // Heurística simples: ordenar fórmulas por complexidade (número de átomos)
-                // para encontrar átomos que "simplificam" a árvore mais rápido
-                var candidateFormulas = pathList
-                    .Where(f => f.Formula.IsConector)
-                    .OrderBy(f => CountAtoms(f.Formula))
-                    .ToList();
-
-                foreach (var f in candidateFormulas) {
-                    foreach (var a in ExtractAtoms(f.Formula)) {
-                        if (!job.PathAtoms.Contains(a) && !job.PathAtoms.Contains(FormulaFactory.Negate(a))) { 
-                            atom = a; break; 
-                        }
+                if (!job.Node.IsClosed)
+                {
+                    if (GpuAcceleration.IsAvailable && job.Depth > 200 && job.PathAtoms.Count > 100) {
+                        _gpuBatchQueue.Enqueue(job);
                     }
-                    if (atom != null) break;
-                }
 
-                if (atom != null) {
-                    Interlocked.Increment(ref _bifurcations);
-                    Interlocked.Add(ref _totalNodes, 2);
+                    AtomoConector? atom = null;
+                    var candidateFormulas = pathList
+                        .Where(f => f.Formula.IsConector)
+                        .OrderBy(f => CountAtoms(f.Formula))
+                        .ToList();
 
-                    if (_throttle.ElapsedMilliseconds > 300) {
-                        lock(_throttle) {
-                            if (_throttle.ElapsedMilliseconds > 300) {
-                                _throttle.Restart(); OnProgress?.Invoke(_bifurcations);
+                    foreach (var f in candidateFormulas) {
+                        foreach (var a in ExtractAtoms(f.Formula)) {
+                            if (!job.PathAtoms.Contains(new FormulaAssinada(true, a)) && !job.PathAtoms.Contains(new FormulaAssinada(false, a))) { 
+                                atom = a; break; 
                             }
                         }
+                        if (atom != null) break;
                     }
 
-                    if (token.IsCancellationRequested) throw new OperationCanceledException(token);
+                    if (atom != null) {
+                        Interlocked.Increment(ref _bifurcations);
+                        Interlocked.Add(ref _totalNodes, 2);
 
-                    job.Node.LeftChild = new TableauNode(job.Node) { RuleApplied = "PB" };
-                    job.Node.RightChild = new TableauNode(job.Node) { RuleApplied = "PB" };
-                    
-                    var splitFormula = pathList.FirstOrDefault(x => ExtractAtoms(x.Formula).Contains(atom));
-                    if (splitFormula != null) {
-                        job.Node.LeftChild.SourceFormulaNumbers.Add(splitFormula.Number);
-                        job.Node.RightChild.SourceFormulaNumbers.Add(splitFormula.Number);
+                        if (_throttle.ElapsedMilliseconds > 300) {
+                            lock(_throttle) {
+                                if (_throttle.ElapsedMilliseconds > 300) {
+                                    _throttle.Restart(); OnProgress?.Invoke(_bifurcations);
+                                }
+                            }
+                        }
+
+                        if (token.IsCancellationRequested) throw new OperationCanceledException(token);
+
+                        job.Node.LeftChild = new TableauNode(job.Node) { RuleApplied = "PB" };
+                        job.Node.RightChild = new TableauNode(job.Node) { RuleApplied = "PB" };
+                        
+                        var splitFormula = pathList.FirstOrDefault(x => ExtractAtoms(x.Formula).Contains(atom));
+                        if (splitFormula != null) {
+                            job.Node.LeftChild.SourceFormulaNumbers.Add(splitFormula.Number);
+                            job.Node.RightChild.SourceFormulaNumbers.Add(splitFormula.Number);
+                        }
+
+                        Interlocked.Add(ref pendingWork, 2); 
+
+                        var usedIds = splitFormula != null ? new List<int> { splitFormula.Number } : new List<int>();
+
+                        var lTf = GetOrAddFormula(new FormulaAssinada(true, atom), "PB", usedIds);
+                        job.Node.LeftChild.Formulas.Add(lTf);
+                        var leftPath = new HashSet<FormulaAssinada>(job.PathAtoms) { lTf.Assinada };
+                        var leftJob = new BranchJob(job.Node.LeftChild, new List<TableauFormula> { lTf }, new Queue<TableauFormula>(new[] { lTf }), leftPath, job.Depth + 1);
+                        _activeJobs.TryAdd(leftJob, 0);
+                        stack.Push(leftJob);
+
+                        var rTf = GetOrAddFormula(new FormulaAssinada(false, atom), "PB", usedIds);
+                        job.Node.RightChild.Formulas.Add(rTf);
+                        var rightPath = new HashSet<FormulaAssinada>(job.PathAtoms) { rTf.Assinada };
+                        var rightJob = new BranchJob(job.Node.RightChild, new List<TableauFormula> { rTf }, new Queue<TableauFormula>(new[] { rTf }), rightPath, job.Depth + 1);
+                        _activeJobs.TryAdd(rightJob, 0);
+                        stack.Push(rightJob);
+
+                        // O job pai já foi expandido (filhos criados): fora do checkpoint para não ser reprocessado e sobrescrever os filhos
+                        _activeJobs.TryRemove(job, out _);
+                    } else if (stopOnSat) {
+                        _earlyStopped = true;
+                        Volatile.Write(ref pendingWork, 1); 
+                        cts.Cancel(); 
                     }
-
-                    Interlocked.Add(ref pendingWork, 2); 
-
-                    var usedIds = splitFormula != null ? new List<int> { splitFormula.Number } : new List<int>();
-
-                    var lTf = GetOrAddFormula(atom, "PB", usedIds);
-                    job.Node.LeftChild.Formulas.Add(lTf);
-                    var leftPath = new HashSet<AtomoConector>(job.PathAtoms) { atom };
-                    stack.Push(new BranchJob(job.Node.LeftChild, new List<TableauFormula> { lTf }, new Queue<TableauFormula>(new[] { lTf }), leftPath, job.Depth + 1));
-
-                    var neg = FormulaFactory.Negate(atom);
-                    var rTf = GetOrAddFormula(neg, "PB", usedIds);
-                    job.Node.RightChild.Formulas.Add(rTf);
-                    var rightPath = new HashSet<AtomoConector>(job.PathAtoms) { neg };
-                    stack.Push(new BranchJob(job.Node.RightChild, new List<TableauFormula> { rTf }, new Queue<TableauFormula>(new[] { rTf }), rightPath, job.Depth + 1));
-                } else if (stopOnSat) {
-                    _earlyStopped = true;
-                    Volatile.Write(ref pendingWork, 1); 
-                    cts.Cancel(); 
                 }
             }
         }
@@ -411,16 +573,18 @@ namespace SolverGemini.code.logic
         private int CountAtoms(AtomoConector f)
         {
             if (f.IsAtomo) return 1;
-            if (f.IsConector) return CountAtoms(f.ConectorProp!.Esquerda) + CountAtoms(f.ConectorProp.Direita);
+            if (f.IsNegacao) return CountAtoms(f.ConectorProp!.Esquerda);
+            if (f.IsConector) return CountAtoms(f.ConectorProp!.Esquerda) + CountAtoms(f.ConectorProp.Direita!);
             return 0;
         }
 
         private IEnumerable<AtomoConector> ExtractAtoms(AtomoConector f)
         {
-            if (f.IsAtomo) yield return FormulaFactory.GetAtomo(f.AtomoProp!.Nome, 0);
+            if (f.IsAtomo) yield return f;
             else if (f.IsConector) {
                 foreach (var a in ExtractAtoms(f.ConectorProp!.Esquerda)) yield return a;
-                foreach (var a in ExtractAtoms(f.ConectorProp!.Direita)) yield return a;
+                if (f.ConectorProp.Direita == null) yield break;
+                foreach (var a in ExtractAtoms(f.ConectorProp.Direita)) yield return a;
             }
         }
 
@@ -431,48 +595,74 @@ namespace SolverGemini.code.logic
             while (cur != null) { foreach(var tf in cur.Formulas) yield return tf; cur = cur.Parent; }
         }
 
-        private List<AtomoConector> GetLinear(AtomoConector f)
+        private bool CloseIfContradiction(BranchJob job, List<TableauFormula> pathList, TableauFormula tf)
         {
-            var res = new List<AtomoConector>();
-            if (!f.IsNegado && f.IsConector) {
-                if (f.ConectorProp!.Simbolo == ESimbolo.E) { res.Add(f.ConectorProp.Esquerda); res.Add(f.ConectorProp.Direita); }
-            } else if (f.IsNegado && f.IsConector) {
-                var c = f.ConectorProp!;
-                if (c.Simbolo == ESimbolo.OU) { res.Add(FormulaFactory.Negate(c.Esquerda)); res.Add(FormulaFactory.Negate(c.Direita)); }
-                if (c.Simbolo == ESimbolo.IMPLICA) { res.Add(c.Esquerda); res.Add(FormulaFactory.Negate(c.Direita)); }
+            var oposta = tf.Assinada.Oposta;
+            if (!job.PathAtoms.Contains(oposta)) return false;
+
+            var outra = pathList.FirstOrDefault(x => x.Assinada == oposta);
+            job.Node.IsClosed = true;
+            if (outra != null) job.Node.ClosedBy = new List<int> { tf.Number, outra.Number };
+            return true;
+        }
+
+        private TableauFormula AddDerived(BranchJob job, List<TableauFormula> pathList, FormulaAssinada der, string rule, List<int> parents)
+        {
+            var tf = GetOrAddFormula(der, rule, parents);
+            job.Node.Formulas.Add(tf); job.LocalFormulas.Add(tf); job.Agenda.Enqueue(tf);
+            job.PathAtoms.Add(der);
+            pathList.Add(tf);
+            return tf;
+        }
+
+        // Regras lineares (alfa) assinadas: T ¬A → F A, F ¬A → T A, T A˄B → T A, T B, F A˅B → F A, F B, F A→B → T A, F B
+        private static List<FormulaAssinada> GetLinear(FormulaAssinada s)
+        {
+            var res = new List<FormulaAssinada>();
+            if (!s.Formula.IsConector) return res;
+
+            var c = s.Formula.ConectorProp!;
+            if (c.Simbolo == ESimbolo.NAO) {
+                res.Add(new FormulaAssinada(!s.Sinal, c.Esquerda));
+            } else if (c.Simbolo == ESimbolo.E && s.Sinal) {
+                res.Add(new FormulaAssinada(true, c.Esquerda)); res.Add(new FormulaAssinada(true, c.Direita!));
+            } else if (c.Simbolo == ESimbolo.OU && !s.Sinal) {
+                res.Add(new FormulaAssinada(false, c.Esquerda)); res.Add(new FormulaAssinada(false, c.Direita!));
+            } else if (c.Simbolo == ESimbolo.IMPLICA && !s.Sinal) {
+                res.Add(new FormulaAssinada(true, c.Esquerda)); res.Add(new FormulaAssinada(false, c.Direita!));
             }
             return res;
         }
 
-        private AtomoConector? GetBinary(AtomoConector f1, AtomoConector f2)
+        // Regras de eliminação do KE assinado: fórmula composta s1 + fórmula assinada s2 (premissa menor) => conclusão
+        private static FormulaAssinada? GetBinary(FormulaAssinada s1, FormulaAssinada s2)
         {
-            if (f1.IsConector && !f1.IsNegado) {
-                var c = f1.ConectorProp!;
-                if (c.Simbolo == ESimbolo.OU) {
-                    if (f2 == FormulaFactory.Negate(c.Esquerda)) return c.Direita;
-                    if (f2 == FormulaFactory.Negate(c.Direita)) return c.Esquerda;
-                } else if (c.Simbolo == ESimbolo.IMPLICA) {
-                    if (f2 == c.Esquerda) return c.Direita;
-                    if (f2 == FormulaFactory.Negate(c.Direita)) return FormulaFactory.Negate(c.Esquerda);
-                } else if (c.Simbolo == ESimbolo.BIIMPLICA) {
-                    if (f2 == c.Esquerda) return c.Direita;
-                    if (f2 == c.Direita) return c.Esquerda;
-                    if (f2 == FormulaFactory.Negate(c.Esquerda)) return FormulaFactory.Negate(c.Direita);
-                    if (f2 == FormulaFactory.Negate(c.Direita)) return FormulaFactory.Negate(c.Esquerda);
-                }
-            } else if (f1.IsConector && f1.IsNegado) {
-                var c = f1.ConectorProp!;
-                if (c.Simbolo == ESimbolo.E) {
-                    if (f2 == c.Esquerda) return FormulaFactory.Negate(c.Direita);
-                    if (f2 == c.Direita) return FormulaFactory.Negate(c.Esquerda);
-                } else if (c.Simbolo == ESimbolo.BIIMPLICA) {
-                    if (f2 == c.Esquerda) return FormulaFactory.Negate(c.Direita);
-                    if (f2 == FormulaFactory.Negate(c.Direita)) return c.Esquerda;
-                    if (f2 == FormulaFactory.Negate(c.Esquerda)) return c.Direita;
-                    if (f2 == c.Direita) return FormulaFactory.Negate(c.Esquerda);
-                }
+            if (!s1.Formula.IsBinario) return null;
+
+            var c = s1.Formula.ConectorProp!;
+            var esq = c.Esquerda;
+            var dir = c.Direita!;
+
+            switch (c.Simbolo) {
+                case ESimbolo.OU when s1.Sinal:
+                    if (s2 == new FormulaAssinada(false, esq)) return new FormulaAssinada(true, dir);
+                    if (s2 == new FormulaAssinada(false, dir)) return new FormulaAssinada(true, esq);
+                    return null;
+                case ESimbolo.E when !s1.Sinal:
+                    if (s2 == new FormulaAssinada(true, esq)) return new FormulaAssinada(false, dir);
+                    if (s2 == new FormulaAssinada(true, dir)) return new FormulaAssinada(false, esq);
+                    return null;
+                case ESimbolo.IMPLICA when s1.Sinal:
+                    if (s2 == new FormulaAssinada(true, esq)) return new FormulaAssinada(true, dir);
+                    if (s2 == new FormulaAssinada(false, dir)) return new FormulaAssinada(false, esq);
+                    return null;
+                case ESimbolo.BIIMPLICA:
+                    if (s2.Formula == esq) return new FormulaAssinada(s1.Sinal == s2.Sinal, dir);
+                    if (s2.Formula == dir) return new FormulaAssinada(s1.Sinal == s2.Sinal, esq);
+                    return null;
+                default:
+                    return null;
             }
-            return null;
         }
 
         private void AnalyzeTree(TableauNode node, ref int open, ref int closed)

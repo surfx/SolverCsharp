@@ -3,33 +3,30 @@ using System.Collections.Generic;
 using System.Text;
 using System.Threading;
 
-namespace SolverGemini.code.models
+namespace SolverCsharp.code.models
 {
     public class Atomo
     {
         public string Nome { get; }
-        public int NumeroNegados { get; }
 
-        public Atomo(string nome, int negados)
+        public Atomo(string nome)
         {
-            Nome = nome;
-            NumeroNegados = negados % 2;
+            this.Nome = nome;
         }
     }
 
+    // Conector binário (E, OU, IMPLICA, BIIMPLICA) ou negação (NAO), que usa apenas Esquerda
     public class Conector
     {
         public ESimbolo Simbolo { get; }
         public AtomoConector Esquerda { get; }
-        public AtomoConector Direita { get; }
-        public int NumeroNegados { get; }
+        public AtomoConector? Direita { get; }
 
-        public Conector(ESimbolo simb, AtomoConector esq, AtomoConector dir, int neg)
+        public Conector(ESimbolo simb, AtomoConector esq, AtomoConector? dir)
         {
-            Simbolo = simb;
-            Esquerda = esq;
-            Direita = dir;
-            NumeroNegados = neg % 2;
+            this.Simbolo = simb;
+            this.Esquerda = esq;
+            this.Direita = dir;
         }
     }
 
@@ -37,22 +34,23 @@ namespace SolverGemini.code.models
     {
         private static int _nextId = 1;
         public int Id { get; } = Interlocked.Increment(ref _nextId);
-        
+
         public Atomo? AtomoProp { get; }
         public Conector? ConectorProp { get; }
 
-        public bool IsAtomo => AtomoProp != null;
-        public bool IsConector => ConectorProp != null;
-        public bool IsNegado => IsAtomo ? (AtomoProp!.NumeroNegados % 2 != 0) : (ConectorProp!.NumeroNegados % 2 != 0);
+        public bool IsAtomo => this.AtomoProp != null;
+        public bool IsConector => this.ConectorProp != null;
+        public bool IsNegacao => this.ConectorProp?.Simbolo == ESimbolo.NAO;
+        public bool IsBinario => this.IsConector && !this.IsNegacao;
 
         private string? _cachedString;
 
-        public AtomoConector(Atomo atomo) => AtomoProp = atomo;
-        public AtomoConector(Conector conector) => ConectorProp = conector;
+        public AtomoConector(Atomo atomo) => this.AtomoProp = atomo;
+        public AtomoConector(Conector conector) => this.ConectorProp = conector;
 
         public override string ToString()
         {
-            if (_cachedString != null) return _cachedString;
+            if (this._cachedString != null) return this._cachedString;
 
             var sb = new StringBuilder();
             var stack = new Stack<object>();
@@ -64,23 +62,27 @@ namespace SolverGemini.code.models
                 if (cur is string s) sb.Append(s);
                 else if (cur is AtomoConector ac)
                 {
-                    if (ac.IsNegado) sb.Append("¬");
                     if (ac.IsAtomo) sb.Append(ac.AtomoProp!.Nome);
+                    else if (ac.IsNegacao)
+                    {
+                        sb.Append("¬");
+                        stack.Push(ac.ConectorProp!.Esquerda);
+                    }
                     else
                     {
                         var c = ac.ConectorProp!;
                         sb.Append("(");
                         stack.Push(")");
-                        stack.Push(c.Direita);
+                        stack.Push(c.Direita!);
                         stack.Push(GetSymbolString(c.Simbolo));
                         stack.Push(c.Esquerda);
                     }
                 }
             }
-            return _cachedString = sb.ToString();
+            return this._cachedString = sb.ToString();
         }
 
-        private string GetSymbolString(ESimbolo s) => s switch
+        private static string GetSymbolString(ESimbolo s) => s switch
         {
             ESimbolo.E => " ˄ ",
             ESimbolo.OU => " ˅ ",
@@ -92,34 +94,28 @@ namespace SolverGemini.code.models
         // Identidade por Referência (Flyweight Garantido)
         public override bool Equals(object? obj) => ReferenceEquals(this, obj);
         public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
-
-        public AtomoConector GetNegatedCopy() => FormulaFactory.Negate(this);
-        
-        public void Normalize() { /* Imutável, normalizado na fábrica */ }
     }
 
     public static class FormulaFactory
     {
-        private static readonly ConcurrentDictionary<(string, int), AtomoConector> _atoms = new();
-        private static readonly ConcurrentDictionary<(ESimbolo, AtomoConector, AtomoConector, int), AtomoConector> _conectors = new();
+        private static readonly ConcurrentDictionary<string, AtomoConector> _atoms = new();
+        private static readonly ConcurrentDictionary<(ESimbolo, AtomoConector, AtomoConector), AtomoConector> _conectors = new();
+        private static readonly ConcurrentDictionary<AtomoConector, AtomoConector> _negacoes = new();
 
-        public static AtomoConector GetAtomo(string nome, int neg = 0)
+        public static AtomoConector GetAtomo(string nome)
         {
-            int n = neg % 2;
-            return _atoms.GetOrAdd((nome, n), k => new AtomoConector(new Atomo(k.Item1, k.Item2)));
+            return _atoms.GetOrAdd(nome, n => new AtomoConector(new Atomo(n)));
         }
 
-        public static AtomoConector GetConector(ESimbolo simb, AtomoConector esq, AtomoConector dir, int neg = 0)
+        public static AtomoConector GetConector(ESimbolo simb, AtomoConector esq, AtomoConector dir)
         {
-            int n = neg % 2;
-            return _conectors.GetOrAdd((simb, esq, dir, n), k => new AtomoConector(new Conector(k.Item1, k.Item2, k.Item3, k.Item4)));
+            return _conectors.GetOrAdd((simb, esq, dir), k => new AtomoConector(new Conector(k.Item1, k.Item2, k.Item3)));
         }
 
-        public static AtomoConector Negate(AtomoConector f)
+        // Negação explícita: não colapsa ¬¬X, para o log refletir exatamente o que foi digitado
+        public static AtomoConector GetNegacao(AtomoConector f)
         {
-            if (f.IsAtomo) return GetAtomo(f.AtomoProp!.Nome, f.AtomoProp.NumeroNegados + 1);
-            var c = f.ConectorProp!;
-            return GetConector(c.Simbolo, c.Esquerda, c.Direita, c.NumeroNegados + 1);
+            return _negacoes.GetOrAdd(f, x => new AtomoConector(new Conector(ESimbolo.NAO, x, null)));
         }
     }
 }

@@ -1,14 +1,17 @@
 #!/bin/bash
 
-DIR_SAIDA="/home/emerson/Área de trabalho/testes"
-ARQ_PROVA="/mnt/disco_d/projetos/csharp/SolverGemini/biblioteca/php/php_06_05"
-ARQ_PROVA="/mnt/disco_d/projetos/csharp/SolverGemini/biblioteca/php/php_08_07"
-ARQ_PROVA="/mnt/disco_d/projetos/csharp/SolverGemini/biblioteca/complexo/15_matriz_conflito_15"
-ARQ_PROVA="/mnt/disco_d/projetos/csharp/SolverGemini/biblioteca/fibonacci/19_fibonacci_logico"
-ARQ_PROVA="/mnt/disco_d/projetos/csharp/SolverGemini/biblioteca/php/php_08_07"
-ARQ_PROVA="/mnt/disco_d/projetos/csharp/SolverGemini/biblioteca/php/php_09_08"
-#ARQ_PROVA="/mnt/disco_d/projetos/csharp/SolverGemini/biblioteca/php/php_10_09"
-#ARQ_PROVA="/mnt/disco_d/projetos/csharp/SolverGemini/biblioteca/php/php_11_10"
+# Base directory (SolverCsharp root)
+BASE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+DIR_SAIDA="$HOME/Área de trabalho/testes"
+ARQ_PROVA="$BASE_DIR/biblioteca/php/php_06_05"
+ARQ_PROVA="$BASE_DIR/biblioteca/php/php_08_07"
+ARQ_PROVA="$BASE_DIR/biblioteca/complexo/15_matriz_conflito_15"
+ARQ_PROVA="$BASE_DIR/biblioteca/fibonacci/19_fibonacci_logico"
+ARQ_PROVA="$BASE_DIR/biblioteca/php/php_08_07"
+ARQ_PROVA="$BASE_DIR/biblioteca/php/php_09_08"
+#ARQ_PROVA="$BASE_DIR/biblioteca/php/php_10_09"
+#ARQ_PROVA="$BASE_DIR/biblioteca/php/php_11_10"
 
 # --- Execução ---
 ./kill.sh > /dev/null 2>&1

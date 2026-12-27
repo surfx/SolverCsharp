@@ -2,7 +2,7 @@
 
 # Define the directory of this script
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# Base directory (SolverGemini root)
+# Base directory (SolverCsharp root)
 BASE_DIR="$DIR/../.."
 VENV_DIR="$BASE_DIR/venv"
 
@@ -22,7 +22,7 @@ fi
 
 # Instala as dependências de forma extremamente rápida via uv
 echo "Sincronizando bibliotecas..."
-VIRTUAL_ENV="$VENV_DIR" uv pip install matplotlib numpy pandas
+uv pip install --python "$VENV_DIR/bin/python" matplotlib numpy pandas seaborn rich
 
 # Executa o benchmark usando o python do ambiente virtual
 echo "=== Iniciando Benchmark ==="

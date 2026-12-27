@@ -6,16 +6,16 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.Platform.Storage;
-using SolverGemini.code.logic;
-using SolverGemini.code.parser;
-using SolverGemini.code.models;
+using SolverCsharp.code.logic;
+using SolverCsharp.code.parser;
+using SolverCsharp.code.models;
 using System;
 using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace SolverGemini.code.ui
+namespace SolverCsharp.code.ui
 {
     public partial class MainWindow : Window
     {
@@ -244,6 +244,8 @@ namespace SolverGemini.code.ui
                     });
                     return;
                 }
+
+                Logger.Info(result.GenerateReport());
 
                 if (result.Root != null) {
                     Logger.Info("MainWindow: Iniciando renderização em background...");

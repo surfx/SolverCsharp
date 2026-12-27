@@ -1,10 +1,11 @@
-namespace SolverGemini.code.models
+namespace SolverCsharp.code.models
 {
     public enum ESimbolo
     {
         E,
         OU,
         IMPLICA,
-        BIIMPLICA
+        BIIMPLICA,
+        NAO
     }
 }

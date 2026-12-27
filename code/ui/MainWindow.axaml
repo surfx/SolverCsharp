@@ -1,7 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        x:Class="SolverGemini.code.ui.MainWindow"
-        Title="SolverGemini - Tableaux KE"
+        x:Class="SolverCsharp.code.ui.MainWindow"
+        Title="SolverCsharp - Tableaux KE"
         Width="1000" Height="900"
         WindowStartupLocation="CenterScreen"
         Closed="Window_Closed">

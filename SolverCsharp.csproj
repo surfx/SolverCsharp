@@ -5,8 +5,8 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <AssemblyName>SolverGemini</AssemblyName>
-    <RootNamespace>SolverGemini</RootNamespace>
+    <AssemblyName>SolverCsharp</AssemblyName>
+    <RootNamespace>SolverCsharp</RootNamespace>
   </PropertyGroup>
 
   <ItemGroup>

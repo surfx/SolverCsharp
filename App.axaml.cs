@@ -1,9 +1,9 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
-using SolverGemini.code.ui;
+using SolverCsharp.code.ui;
 
-namespace SolverGemini
+namespace SolverCsharp
 {
     public partial class App : Application
     {

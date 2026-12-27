@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using System.Text;
 
-namespace SolverGemini.code.logic
+namespace SolverCsharp.code.logic
 {
     public static class Logger
     {
@@ -13,8 +13,8 @@ namespace SolverGemini.code.logic
         static Logger()
         {
             try {
-                // Força o caminho absoluto para garantir que o usuário encontre os logs
-                string logsDir = "/mnt/disco_d/projetos/csharp/SolverGemini/logs";
+                // Usa o diretório do executável para garantir portabilidade
+                string logsDir = Path.Combine(AppContext.BaseDirectory, "logs");
                 if (!Directory.Exists(logsDir)) Directory.CreateDirectory(logsDir);
                 
                 string logPath = Path.Combine(logsDir, "debug_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".log");

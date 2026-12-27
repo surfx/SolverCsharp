@@ -1,12 +1,15 @@
 #!/bin/bash
 
 # Pigeonhole Principle Generator (n pombos, m casas)
-# Gera arquivos de teste para o SolverGemini
+# Gera arquivos de teste para o SolverCsharp
+
+# Base directory (SolverCsharp root)
+BASE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 GEN_PHP() {
     N=$1
     M=$2
-    FILE="/mnt/disco_d/projetos/csharp/SolverGemini/biblioteca/php/php_$(printf "%02d" $N)_$(printf "%02d" $M)"
+    FILE="$BASE_DIR/biblioteca/php/php_$(printf "%02d" $N)_$(printf "%02d" $M)"
     
     echo "# Pigeonhole Principle ($N pombos, $M casas)" > $FILE
     echo "# Esperado: $( [ $N -gt $M ] && echo "INCONSISTENTE" || echo "CONSISTENTE" )" >> $FILE
@@ -44,7 +47,7 @@ GEN_PHP 8 7
 
 # Steiner Triple System Generator (Simplificado - Matriz de Incidência)
 GEN_STEINER() {
-    FILE="/mnt/disco_d/projetos/csharp/SolverGemini/biblioteca/complexo/steiner_triple_7"
+    FILE="$BASE_DIR/biblioteca/complexo/steiner_triple_7"
     echo "# Steiner Triple System S(2,3,7) - Problema de Existência" > $FILE
     echo "# 7 pontos, blocos de 3. Cada par aparece em exatamente 1 bloco." >> $FILE
     # Fórmulas de restrição de unicidade de pares (Exemplo reduzido para teste)

@@ -2,7 +2,7 @@ using System;
 using System.Threading.Tasks;
 using Avalonia.Threading;
 
-namespace SolverGemini.code.logic
+namespace SolverCsharp.code.logic
 {
     public static class InvokeAux
     {

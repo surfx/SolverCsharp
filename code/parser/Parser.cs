@@ -1,9 +1,10 @@
-using SolverGemini.code.models;
+using SolverCsharp.code.models;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System;
 
-namespace SolverGemini.code.parser
+namespace SolverCsharp.code.parser
 {
     public class ItemList
     {
@@ -15,20 +16,35 @@ namespace SolverGemini.code.parser
     public static class Parser
     {
         private static readonly string[] Conectores = { "˄", "˅", "→", "↔" };
+        private static readonly Regex SinalRegex = new(@"^([TF])\s+(?![˄˅→↔&|<]|-)(.+)$", RegexOptions.Compiled);
         private const char SimboloNegado = '\u00AC';
 
-        public static List<AtomoConector> ParseMulti(string entrada)
+        // Aceita fórmulas assinadas ("T X" = X verdadeira, "F X" = X falsa). Sem sinal, a linha é premissa verdadeira (T).
+        // "F → G" continua sendo o átomo F implicando G.
+        public static List<FormulaAssinada> ParseMulti(string entrada)
         {
-            var result = new List<AtomoConector>();
+            var result = new List<FormulaAssinada>();
             if (string.IsNullOrWhiteSpace(entrada)) return result;
             
             var lines = entrada.Split('\n');
             foreach(var line in lines)
             {
-                var f = Parse(line.Trim());
-                if (f != null) result.Add(f);
+                var f = ParseLinhaAssinada(line);
+                if (f != null && !result.Contains(f.Value)) result.Add(f.Value);
             }
             return result;
+        }
+
+        private static FormulaAssinada? ParseLinhaAssinada(string linha)
+        {
+            int commentIndex = linha.IndexOf('#');
+            var texto = (commentIndex != -1 ? linha.Substring(0, commentIndex) : linha).Trim();
+
+            var match = SinalRegex.Match(texto);
+            var formula = Parse(match.Success ? match.Groups[2].Value : texto);
+            if (formula == null) return null;
+
+            return new FormulaAssinada(!match.Success || match.Groups[1].Value == "T", formula);
         }
 
         public static AtomoConector? Parse(string entrada)
@@ -51,7 +67,7 @@ namespace SolverGemini.code.parser
         private static string Sanitizar(string s)
         {
             return s.Replace(" ", "").Replace("\r", "").Replace("\n", "")
-                    .Replace("&", "˄").Replace("|", "˅").Replace("->", "→").Replace("<->", "↔").Replace("~", "¬").Replace("!", "¬");
+                    .Replace("&", "˄").Replace("|", "˅").Replace("<->", "↔").Replace("->", "→").Replace("~", "¬").Replace("!", "¬");
         }
 
         private static bool IsParentesisOk(string s)
@@ -122,7 +138,7 @@ namespace SolverGemini.code.parser
                     if (j < items.Count && items[j].AtomoConectorProp != null)
                     {
                         var target = items[j].AtomoConectorProp!;
-                        for (int n = 0; n < negCount; n++) target = FormulaFactory.Negate(target);
+                        for (int n = 0; n < negCount; n++) target = FormulaFactory.GetNegacao(target);
                         items[j].AtomoConectorProp = target;
                         items.RemoveRange(i, negCount);
                     }

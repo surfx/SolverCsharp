@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Gerador de Instâncias para SolverGemini
+Gerador de Instâncias para SolverCsharp
 ---------------------------------------
 Este script gera famílias de problemas lógicos para testar a performance e 
 o comportamento do solver em diferentes cenários.
@@ -17,7 +17,8 @@ Principais Famílias:
 
 import os
 
-BASE_DIR = "/mnt/disco_d/projetos/csharp/SolverGemini/biblioteca"
+# Base dir: SolverCsharp root/biblioteca (two levels up from scripts/python/)
+BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "biblioteca"))
 
 def gen_php(n):
     m = n - 1

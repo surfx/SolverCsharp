@@ -6,19 +6,32 @@ using System.Threading.Tasks;
 using System.Threading;
 using System.Diagnostics;
 using System.Globalization;
-using SolverGemini.code.logic;
-using SolverGemini.code.parser;
-using SolverGemini.code.ui;
+using SolverCsharp.code.logic;
+using SolverCsharp.code.parser;
+using SolverCsharp.code.ui;
 using Avalonia;
 
-namespace SolverGemini
+namespace SolverCsharp
 {
     class Program
     {
+        private static CancellationTokenSource _cts = new();
+
+        private static int _exitCode = 0;
+        private static volatile bool _shuttingDown = false;
+
         [STAThread]
         public static void Main(string[] args)
         {
+            Console.CancelKeyPress += (s, e) => {
+                Console.WriteLine("\n[AVISO] Interrupcao detectada (CTRL+C). Pausando solver e salvando estado...");
+                _cts.Cancel();
+                e.Cancel = true; 
+            };
+
             AppDomain.CurrentDomain.UnhandledException += (s, e) => {
+                // Durante o encerramento o Avalonia/DBus cancela o Dispatcher e lança TaskCanceledException numa thread do pool; não é erro real
+                if (_shuttingDown && e.ExceptionObject is OperationCanceledException) Environment.Exit(_exitCode);
                 Logger.Error("EXCECAO NAO TRATADA", (Exception)e.ExceptionObject);
                 Logger.Shutdown();
             };
@@ -42,11 +55,18 @@ namespace SolverGemini
                 } else {
                     RunGuiMode(args);
                 }
-            } catch (Exception ex) { Logger.Error("FATAL", ex); }
+            } catch (Exception ex) { 
+                if (!(ex is OperationCanceledException || ex.InnerException is OperationCanceledException))
+                {
+                    Logger.Error("FATAL", ex);
+                    _exitCode = 1;
+                }
+            }
             finally { 
+                _shuttingDown = true;
                 Logger.Shutdown(); 
                 GpuAcceleration.Shutdown(); 
-                Environment.Exit(0);
+                Environment.Exit(_exitCode);
             }
         }
 
@@ -70,28 +90,50 @@ namespace SolverGemini
             
             string logsDir = Path.Combine(outputDir, "logs");
             string dataDir = Path.Combine(outputDir, "data");
+            string checkpointsDir = Path.Combine(outputDir, "checkpoints");
             
             try {
                 if (!Directory.Exists(logsDir)) Directory.CreateDirectory(logsDir);
                 if (!Directory.Exists(dataDir)) Directory.CreateDirectory(dataDir);
+                if (!Directory.Exists(checkpointsDir)) Directory.CreateDirectory(checkpointsDir);
             } catch (Exception ex) {
                 Console.WriteLine($"ERRO ao criar diretorios: {ex.Message}");
                 return;
             }
             
             string fileName = Path.GetFileNameWithoutExtension(inputFile);
+            string checkpointFile = Path.Combine(checkpointsDir, fileName + ".ckpt");
+            string csvPath = Path.Combine(dataDir, "results.csv");
+
+            // VERIFICAÇÃO DE DUPLICIDADE NO CSV ANTES DE PROCESSAR
+            if (File.Exists(csvPath))
+            {
+                try {
+                    var lines = File.ReadAllLines(csvPath);
+                    if (lines.Any(l => l.StartsWith(fileName + ";"))) {
+                        Console.WriteLine($"[SKIPPED] Instancia '{fileName}' ja consta no CSV. Pulando processamento.");
+                        return;
+                    }
+                } catch {}
+            }
+            
             var formulas = Parser.ParseMulti(File.ReadAllText(inputFile));
             var solver = new TableauSolver();
-            var result = await solver.SolveAsync(formulas, stopOnSat, default, fileName);
             
+            var result = await solver.SolveAsync(formulas, stopOnSat, _cts.Token, fileName, checkpointFile);
+            
+            if (_cts.Token.IsCancellationRequested) {
+                Console.WriteLine($"[INFO] Solver pausado. Checkpoint salvo em: {checkpointFile}");
+                return;
+            }
+
+            // Salvar LOG
             string logFile = Path.Combine(logsDir, fileName + ".log");
             File.WriteAllText(logFile, result.GenerateReport());
             Console.WriteLine("LOG_FILE: " + Path.GetFullPath(logFile));
 
-            string csvPath = Path.Combine(dataDir, "results.csv");
+            // Gravar no CSV
             bool writeHeader = !File.Exists(csvPath);
-            Console.WriteLine("CSV_FILE: " + Path.GetFullPath(csvPath));
-            
             var gpu = GpuAcceleration.GetGpuMetrics();
 
             try {

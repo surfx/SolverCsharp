@@ -6,9 +6,9 @@ using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
-using SolverGemini.code.logic;
+using SolverCsharp.code.logic;
 
-namespace SolverGemini.code.ui
+namespace SolverCsharp.code.ui
 {
     public class TableauRenderer
     {
@@ -42,7 +42,7 @@ namespace SolverGemini.code.ui
                 if (!_isCompact)
                 {
                     if (n.Formulas != null && n.Formulas.Count > 0)
-                        textW = n.Formulas.Max(f => (f?.Formula?.ToString()?.Length ?? 0) * 8.5) + 100;
+                        textW = n.Formulas.Max(f => (f?.Formula != null ? f.Signed.Length : 0) * 8.5) + 100;
                     else 
                         textW = 120;
                 }
@@ -156,12 +156,12 @@ namespace SolverGemini.code.ui
                 if (node.Formulas != null && node.Formulas.Count > 0) {
                     var validFormulas = node.Formulas.Where(f => f?.Formula != null).ToList();
                     if (validFormulas.Count > 0) {
-                        double maxFWidth = validFormulas.Max(f => (f.Formula.ToString()?.Length ?? 0) * 8.5);
+                        double maxFWidth = validFormulas.Max(f => f.Signed.Length * 8.5);
                         var typeface = new Typeface("Courier New", FontStyle.Normal, FontWeight.Normal);
                         
                         foreach (var f in validFormulas) {
                             if (f?.Formula == null) continue;
-                            string fText = f.Formula.ToString() ?? "";
+                            string fText = f.Signed;
                             string nText = $"{f.Number}:";
                             
                             double fWidth = fText.Length * 8.5;

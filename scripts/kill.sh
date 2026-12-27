@@ -1,4 +1,4 @@
 #!/bin/bash
-echo "Encerrando instâncias do SolverGemini..."
-pkill -x SolverGemini
+echo "Encerrando instâncias do SolverCsharp..."
+pkill -x SolverCsharp
 exit 0

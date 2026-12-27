@@ -138,7 +138,14 @@ namespace SolverCsharp
             }
             var solver = new TableauSolver();
             
-            var result = await solver.SolveAsync(formulas, stopOnSat, _cts.Token, fileName, checkpointFile, lowMemory);
+            SolverResult result;
+            try {
+                result = await solver.SolveAsync(formulas, stopOnSat, _cts.Token, fileName, checkpointFile, lowMemory);
+            } catch (MemoriaEsgotadaException ex) {
+                Console.WriteLine($"[MEMORIA] RAM quase esgotada. Checkpoint salvo em: {ex.CheckpointPath}. Rode novamente com --low-memory para retomar.");
+                _exitCode = MemoriaEsgotadaException.ExitCode;
+                return;
+            }
             
             if (_cts.Token.IsCancellationRequested) {
                 Console.WriteLine($"[INFO] Solver pausado. Checkpoint salvo em: {checkpointFile}");

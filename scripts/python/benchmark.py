@@ -40,11 +40,15 @@ def build_solver():
         print(f"[ERRO] Falha na compilação:\n{result.stderr}")
         sys.exit(1)
 
-def run_solver(input_file, output_dir, label):
+OOM_EXIT_CODES = (137, 75)  # 137 = SIGKILL do OOM-killer; 75 = solver parou por RAM quase esgotada (checkpoint salvo)
+
+def run_solver(input_file, output_dir, label, low_memory=None):
     instance_name = os.path.splitext(os.path.basename(input_file))[0]
     cmd = [os.path.join(SCRIPTS_DIR, "run.sh"), input_file, os.path.abspath(output_dir), "--no-tree", "--no-logs"]
     # BENCH_LOW_MEMORY=1 usa o modo de pouca memória do solver (necessário para PHP grande)
-    if os.environ.get("BENCH_LOW_MEMORY") == "1":
+    if low_memory is None:
+        low_memory = os.environ.get("BENCH_LOW_MEMORY") == "1"
+    if low_memory:
         cmd.append("--low-memory")
     env = {**os.environ, "SOLVER_NO_BUILD": "1", "SOLVER_NO_CLEAN": "1"}
 
@@ -60,6 +64,11 @@ def run_solver(input_file, output_dir, label):
             except subprocess.TimeoutExpired:
                 process.terminate()
             sys.exit(130)
+
+        # falta de RAM no modo normal: retoma (via checkpoint) em modo de pouca memória
+        if process.returncode in OOM_EXIT_CODES and not low_memory:
+            print(f"  [OOM] {instance_name}: repetindo com --low-memory")
+            return run_solver(input_file, output_dir, label, low_memory=True)
 
         if process.returncode != 0:
             stderr_file.seek(0)

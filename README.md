@@ -80,7 +80,7 @@ cd scripts/python
 ```
 O script pergunta a família, roda cada instância que ainda não tem log em `resultados/<familia>/logs/` (as demais aparecem como `[SKIPPED]`; apague o log para reexecutar) e gera os gráficos em `assets/graficos/[familia]/`. Falhas (código de saída ≠ 0) são listadas ao final.
 
-Para instâncias muito grandes use `BENCH_LOW_MEMORY=1 ./benchmark_py.sh` (passa `--low-memory` ao solver).
+Para instâncias muito grandes use `BENCH_LOW_MEMORY=1 ./benchmark_py.sh` (passa `--low-memory` ao solver). Sem a variável, uma instância morta por falta de RAM (código 137) é repetida automaticamente com `--low-memory`, retomando do checkpoint. O solver salva checkpoint a cada 1 min (substituição atômica do `.ckpt`) e, no modo normal, ao passar de 85% da RAM salva o checkpoint e encerra com código 75 em vez de esperar o OOM-killer.
 
 ### 🧰 Outros scripts (`/scripts`)
 - `build.sh`: compila em Release. `run.sh`: compila (a menos que `SOLVER_NO_BUILD=1`) e executa. `kill.sh`: encerra processos do solver.

@@ -25,6 +25,10 @@ namespace SolverCsharp.code.logic
         private long _closedBranches = 0;
         private bool _lowMemory = false;
         private const int CheckpointVersion = 4;
+        private static readonly TimeSpan CheckpointInterval = TimeSpan.FromMinutes(1);
+        // Acima desse uso de RAM (fração do total disponível) o modo normal salva o checkpoint e para, antes de o OOM-killer matar o processo
+        private const double MemoryPressureLimit = 0.85;
+        private volatile bool _memoryExhausted = false;
 
         private Stopwatch _stopwatch = new();
         private Stopwatch _throttle = new();
@@ -133,6 +137,7 @@ namespace SolverCsharp.code.logic
             _formulaCache = new ConcurrentDictionary<FormulaKey, TableauFormula>();
             _activeJobs.Clear();
             _earlyStopped = false;
+            _memoryExhausted = false;
             _workerFailure = null;
             _completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             while (_signal.CurrentCount > 0) _signal.Wait(0);
@@ -168,11 +173,22 @@ namespace SolverCsharp.code.logic
             int workerCount = Math.Clamp(Environment.ProcessorCount, 1, 32); 
             var workers = new Task[workerCount];
 
-            // Timer para salvamento periódico de checkpoint
+            // Timer para salvamento periódico de checkpoint e vigilância da pressão de memória (checagem a cada 1 s)
             var checkpointTimer = Task.Run(async () => {
+                var sinceSave = Stopwatch.StartNew();
                 while (!internalCts.Token.IsCancellationRequested && Volatile.Read(ref pendingWork) > 0) {
-                    try { await Task.Delay(120000, internalCts.Token); } catch (OperationCanceledException) { break; } // Checkpoint a cada 2 min
-                    if (checkpointPath != null) SaveCheckpoint(checkpointPath);
+                    try { await Task.Delay(1000, internalCts.Token); } catch (OperationCanceledException) { break; }
+                    // Sem checkpoint (ex.: interface gráfica) não há como retomar, então a vigilância não se aplica
+                    if (!_lowMemory && checkpointPath != null && IsMemoryCritical()) {
+                        // Os jobs interrompidos continuam em _activeJobs; o checkpoint final é gravado após a parada dos workers
+                        _memoryExhausted = true;
+                        _completion.TrySetResult(true);
+                        internalCts.Cancel();
+                        break;
+                    }
+                    if (checkpointPath == null || sinceSave.Elapsed < CheckpointInterval) continue;
+                    SaveCheckpoint(checkpointPath);
+                    sinceSave.Restart();
                 }
             });
 
@@ -228,6 +244,12 @@ namespace SolverCsharp.code.logic
             _stopwatch.Stop();
             if (_workerFailure != null) throw new InvalidOperationException("Falha em worker do solver; veredito inválido.", _workerFailure);
 
+            if (_memoryExhausted) {
+                if (checkpointPath != null) SaveCheckpoint(checkpointPath);
+                Logger.Info("Solver: Memória quase esgotada; checkpoint salvo e execução interrompida.");
+                throw new MemoriaEsgotadaException(checkpointPath);
+            }
+
             // Com os workers parados o snapshot é consistente (contadores e jobs interrompidos permanecem em _activeJobs)
             if (pausado && checkpointPath != null) SaveCheckpoint(checkpointPath);
 
@@ -269,6 +291,14 @@ namespace SolverCsharp.code.logic
             };
 
             return result;
+        }
+
+        private static bool IsMemoryCritical()
+        {
+            long total = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+            if (total <= 0) return false;
+            using var process = Process.GetCurrentProcess();
+            return process.WorkingSet64 >= total * MemoryPressureLimit;
         }
 
         private void SaveCheckpoint(string path)
@@ -330,8 +360,8 @@ namespace SolverCsharp.code.logic
                 }
                 bw.Flush();
                 fs.Close();
-                if (File.Exists(path)) File.Delete(path);
-                File.Move(path + ".tmp", path);
+                // Substituição atômica: um kill durante o salvamento nunca deixa o checkpoint anterior corrompido ou ausente
+                File.Move(path + ".tmp", path, true);
             }
             catch (Exception ex) { Logger.Error("Solver: Erro ao salvar checkpoint", ex); }
         }

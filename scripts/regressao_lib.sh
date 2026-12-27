@@ -4,6 +4,7 @@
 cd "$(dirname "$0")/.." || exit 1
 DLL=$1; OUT=$2; : > "$OUT"
 for f in biblioteca/*/*; do
+  [ -f "$f" ] || continue
   d=$(mktemp -d)
   timeout "${REGRESSAO_TIMEOUT:-25}" dotnet "$DLL" "$f" "$d" --no-logs >/dev/null 2>&1
   r=$(grep -h "ESTADO" "$d"/logs/*.log 2>/dev/null | awk '{print $3}')

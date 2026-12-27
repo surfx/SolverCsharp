@@ -86,5 +86,24 @@ namespace SolverCsharp.Tests
             Logger.IsSilenced = true;
             Assert.Equal(consistent, await IsConsistentBySolver(input));
         }
+
+        [Theory]
+        [InlineData("A_1 ˅ B_2\n¬A_1\n¬B_2")]
+        [InlineData("A_1 ˅ B_2\n¬A_1")]
+        [InlineData("(P ˅ Q) ˄ (¬P ˅ Q) ˄ (P ˅ ¬Q) ˄ (¬P ˅ ¬Q)")]
+        public async Task LowMemoryMode_KeepsSameVerdictAndCounters(string input)
+        {
+            Logger.IsSilenced = true;
+            FormulaFactory.Clear();
+            var normal = await new TableauSolver().SolveAsync(Parser.ParseMulti(input));
+            FormulaFactory.Clear();
+            var lowMemory = await new TableauSolver().SolveAsync(Parser.ParseMulti(input), lowMemory: true);
+
+            Assert.Equal(normal.OpenBranches, lowMemory.OpenBranches);
+            Assert.Equal(normal.ClosedBranches, lowMemory.ClosedBranches);
+            Assert.Equal(normal.TotalNodes, lowMemory.TotalNodes);
+            Assert.Equal(normal.TotalBifurcations, lowMemory.TotalBifurcations);
+            Assert.Null(lowMemory.Root);
+        }
     }
 }

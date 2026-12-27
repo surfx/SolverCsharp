@@ -42,10 +42,10 @@ def write_instance(out_dir: Path, family: str, name: str, header: Iterable[str],
     return path
 
 
-def php_clauses(pigeons: int, holes: int) -> List[str]:
+def php_clauses(pigeons: int, holes: int, prefix: str = "P") -> List[str]:
     # O separador "_" evita ambiguidade entre P1_11 e P11_1 quando há 10 ou mais pombos/casas.
     def var(pigeon: int, hole: int) -> str:
-        return f"P{pigeon}_{hole}"
+        return f"{prefix}{pigeon}_{hole}"
 
     cada_pombo_em_uma_casa = [" ˅ ".join(var(i, j) for j in range(1, holes + 1)) for i in range(1, pigeons + 1)]
     colisoes = [
@@ -68,7 +68,8 @@ def gen_php(out_dir: Path, n: int) -> Path:
 
 def gen_fibonacci(out_dir: Path, n: int) -> Path:
     body = [f"F{i} ↔ (F{i - 1} ˄ F{i - 2})" for i in range(n, 1, -1)]
-    body += ["", "# Disjunções para forçar PB", "F1 ˅ G1", "F0 ˅ G0", "G1 ˅ H1", "G0 ˅ H0", f"F{n}", "¬H1", "¬H0"]
+    # F1 e F0 só se sustentam pelas disjunções (G1 e G0 são negados); a cadeia propaga F{n} e ¬F{n} fecha o ramo.
+    body += ["", "# Disjunções para forçar PB", "F1 ˅ G1", "F0 ˅ G0", "¬G1", "¬G0", f"¬F{n}"]
     return write_instance(
         out_dir, "fibonacci", f"fib_{n:02d}",
         [f"Cadeia lógica estilo Fibonacci (N={n})", "F(n) <-> (F(n-1) ^ F(n-2))", "Esperado: INCONSISTENTE"],
@@ -77,7 +78,9 @@ def gen_fibonacci(out_dir: Path, n: int) -> Path:
 
 
 def gen_explosion(out_dir: Path, n: int) -> Path:
-    body = [f"P{i} ˅ Q{i}" for i in range(1, n + 1)] + ["¬P1", "¬Q1"]
+    # N disjunções independentes e, ao final, um PHP(3,2) que só se refuta bifurcando:
+    # a contradição é reencontrada em cada um dos 2^N ramos, pois nenhuma propagação a antecipa.
+    body = [f"P{i} ˅ Q{i}" for i in range(1, n + 1)] + ["", "# Núcleo inconsistente (PHP 3 pombos, 2 casas)", *php_clauses(3, 2, "H")]
     return write_instance(
         out_dir, "estresse", f"pb_exp_{n:02d}",
         [f"Explosão de Bifurcações (PB) - N={n}", f"Causa {n} bifurcações em sequência (2^{n} ramos)", "Esperado: INCONSISTENTE"],

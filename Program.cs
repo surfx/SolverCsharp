@@ -33,7 +33,8 @@ namespace SolverCsharp
             AppDomain.CurrentDomain.UnhandledException += (s, e) => {
                 // Durante o encerramento o Avalonia/DBus cancela o Dispatcher e lança TaskCanceledException numa thread do pool; não é erro real
                 if (_shuttingDown && e.ExceptionObject is OperationCanceledException) Environment.Exit(_exitCode);
-                Logger.Error("EXCECAO NAO TRATADA", (Exception)e.ExceptionObject);
+                Logger.Error("EXCECAO NAO TRATADA", e.ExceptionObject as Exception ?? new Exception(e.ExceptionObject?.ToString()));
+                _exitCode = 1;
                 Logger.Shutdown();
             };
 
@@ -51,7 +52,12 @@ namespace SolverCsharp
                     bool stopOnSat = args.Contains("--stop-on-sat");
                     if (args.Contains("--no-logs")) Logger.IsSilenced = true;
                     var positionalArgs = args.Where(a => !a.StartsWith("--")).ToList();
-                    if (positionalArgs.Count >= 2) RunCliMode(positionalArgs[0], positionalArgs[1], stopOnSat, args.Contains("--no-tree")).Wait();
+                    if (positionalArgs.Count < 2) {
+                        Console.WriteLine("Uso: SolverCsharp <entrada> <pasta_saida> [--stop-on-sat] [--no-logs] [--low-memory]");
+                        _exitCode = 2;
+                    } else {
+                        RunCliMode(positionalArgs[0], positionalArgs[1], stopOnSat, args.Contains("--low-memory")).Wait();
+                    }
                 } else {
                     RunGuiMode(args);
                 }
@@ -80,10 +86,11 @@ namespace SolverCsharp
                 .WithInterFont()
                 .LogToTrace();
 
-        private static async Task RunCliMode(string inputFile, string outputDir, bool stopOnSat, bool noTree) {
+        private static async Task RunCliMode(string inputFile, string outputDir, bool stopOnSat, bool lowMemory) {
             Console.WriteLine("=== CLI MODE ===");
             if (!File.Exists(inputFile)) {
                 Console.WriteLine($"ERRO: Arquivo de entrada nao encontrado: {inputFile}");
+                _exitCode = 1;
                 return;
             }
             
@@ -97,6 +104,7 @@ namespace SolverCsharp
                 if (!Directory.Exists(checkpointsDir)) Directory.CreateDirectory(checkpointsDir);
             } catch (Exception ex) {
                 Console.WriteLine($"ERRO ao criar diretorios: {ex.Message}");
+                _exitCode = 1;
                 return;
             }
             
@@ -108,12 +116,16 @@ namespace SolverCsharp
             if (File.Exists(csvPath))
             {
                 try {
-                    var lines = File.ReadAllLines(csvPath);
-                    if (lines.Any(l => l.StartsWith(fileName + ";"))) {
+                    using var reader = new StreamReader(new FileStream(csvPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+                    string? l;
+                    while ((l = reader.ReadLine()) != null) {
+                        if (!l.StartsWith(fileName + ";")) continue;
                         Console.WriteLine($"[SKIPPED] Instancia '{fileName}' ja consta no CSV. Pulando processamento.");
                         return;
                     }
-                } catch {}
+                } catch (IOException ex) {
+                    Console.WriteLine($"[AVISO] Nao foi possivel verificar duplicidade no CSV: {ex.Message}");
+                }
             }
             
             FormulaFactory.Clear();
@@ -126,7 +138,7 @@ namespace SolverCsharp
             }
             var solver = new TableauSolver();
             
-            var result = await solver.SolveAsync(formulas, stopOnSat, _cts.Token, fileName, checkpointFile);
+            var result = await solver.SolveAsync(formulas, stopOnSat, _cts.Token, fileName, checkpointFile, lowMemory);
             
             if (_cts.Token.IsCancellationRequested) {
                 Console.WriteLine($"[INFO] Solver pausado. Checkpoint salvo em: {checkpointFile}");
@@ -139,13 +151,17 @@ namespace SolverCsharp
             Console.WriteLine("LOG_FILE: " + Path.GetFullPath(logFile));
 
             // Gravar no CSV
-            bool writeHeader = !File.Exists(csvPath);
             var gpu = GpuMonitor.GetMetrics();
 
+            double cpuSeconds;
+            using (var process = Process.GetCurrentProcess()) cpuSeconds = process.TotalProcessorTime.TotalSeconds;
+
             try {
-                using (var sw = new StreamWriter(csvPath, append: true))
+                // FileShare.Read impede duas execuções de intercalarem linhas; o cabeçalho é escrito só se o arquivo estiver vazio
+                using (var fs = OpenCsvForAppend(csvPath))
+                using (var sw = new StreamWriter(fs))
                 {
-                    if (writeHeader)
+                    if (fs.Length == 0)
                     {
                         sw.WriteLine("Instancia;Resultado;TempoMs;RAM_Pico_MB;RAM_Total_MB;CPU_Threads;CPU_Tempo_S;GPU_Modelo;GPU_VRAM_Total_MB;GPU_VRAM_Uso_MB;GPU_Carga;Nos_Totais;Altura_Maxima;Bifurcacoes_PB;Ramos_Abertos;Ramos_Fechados;Total_Formulas;Regras_Unarias;Regras_Binarias;Regras_PB");
                     }
@@ -158,7 +174,7 @@ namespace SolverCsharp
                         result.PeakMemoryMb.ToString("F2", CultureInfo.InvariantCulture),
                         result.TotalMemoryMb.ToString("F2", CultureInfo.InvariantCulture),
                         Environment.ProcessorCount,
-                        Process.GetCurrentProcess().TotalProcessorTime.TotalSeconds.ToString("F2", CultureInfo.InvariantCulture),
+                        cpuSeconds.ToString("F2", CultureInfo.InvariantCulture),
                         gpu.Success ? gpu.Name : "N/D",
                         gpu.Success ? gpu.TotalMemoryMb.ToString("F2", CultureInfo.InvariantCulture) : "0",
                         gpu.Success ? gpu.UsedMemoryMb.ToString("F2", CultureInfo.InvariantCulture) : "0",
@@ -169,15 +185,27 @@ namespace SolverCsharp
                         result.OpenBranches,
                         result.ClosedBranches,
                         result.TotalFormulas,
-                        result.LinearRules,
-                        result.EliminationRules,
-                        result.TotalBifurcations
+                        result.LinearRules, // coluna Regras_Unarias
+                        result.EliminationRules, // coluna Regras_Binarias
+                        result.TotalBifurcations // Regras_PB repete Bifurcacoes_PB (mantido por compatibilidade com CSVs antigos)
                     );
                     sw.WriteLine(line);
                     sw.Flush();
                 }
             } catch (Exception ex) {
                 Console.WriteLine($"ERRO ao gravar CSV: {ex.Message}");
+                _exitCode = 1;
+            }
+        }
+
+        private static FileStream OpenCsvForAppend(string csvPath)
+        {
+            for (int attempt = 1; ; attempt++) {
+                try {
+                    return new FileStream(csvPath, FileMode.Append, FileAccess.Write, FileShare.Read);
+                } catch (IOException) when (attempt < 10) {
+                    Thread.Sleep(200);
+                }
             }
         }
     }

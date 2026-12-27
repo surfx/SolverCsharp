@@ -16,8 +16,6 @@ F2 ↔ (F1 ˄ F0)
 # Disjunções para forçar PB
 F1 ˅ G1
 F0 ˅ G0
-G1 ˅ H1
-G0 ˅ H0
-F10
-¬H1
-¬H0
+¬G1
+¬G0
+¬F10

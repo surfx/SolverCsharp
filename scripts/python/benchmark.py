@@ -12,7 +12,7 @@ try:
     import pandas as pd
     import matplotlib.pyplot as plt
     import seaborn as sns
-    from matplotlib.ticker import ScalarFormatter
+    from matplotlib.colors import LogNorm
     from mpl_toolkits.mplot3d import Axes3D
     HAS_PLOT_LIBS = True
 except ImportError:
@@ -43,6 +43,9 @@ def build_solver():
 def run_solver(input_file, output_dir, label):
     instance_name = os.path.splitext(os.path.basename(input_file))[0]
     cmd = [os.path.join(SCRIPTS_DIR, "run.sh"), input_file, os.path.abspath(output_dir), "--no-tree", "--no-logs"]
+    # BENCH_LOW_MEMORY=1 usa o modo de pouca memória do solver (necessário para PHP grande)
+    if os.environ.get("BENCH_LOW_MEMORY") == "1":
+        cmd.append("--low-memory")
     env = {**os.environ, "SOLVER_NO_BUILD": "1", "SOLVER_NO_CLEAN": "1"}
 
     with tempfile.TemporaryFile() as stderr_file:
@@ -76,39 +79,66 @@ def wait_process(process, description):
         while process.poll() is None:
             time.sleep(0.5)
 
+PALETA = {"CONSISTENTE": "#2ecc71", "INCONSISTENTE": "#e74c3c"}
+
+def _prepare(df):
+    """Cópia com colunas limpas e valores >= 1, para que a escala logarítmica nunca receba zero."""
+    df = df.copy()
+    df.columns = df.columns.str.strip()
+    for col in ("Total_Formulas", "TempoMs", "Nos_Totais", "RAM_Pico_MB"):
+        df[col] = df[col].clip(lower=1)
+    return df
+
+def _annotate(ax, df, x, y):
+    for _, row in df.iterrows():
+        ax.annotate(row["Instancia"], (row[x], row[y]), textcoords="offset points", xytext=(6, 6), fontsize=7)
+
+def plot_performance(df, out_dir, family):
+    plt.figure(figsize=(11, 6))
+    ax = sns.scatterplot(data=df, x="Total_Formulas", y="TempoMs", hue="Resultado", size="Nos_Totais", sizes=(60, 600),
+                         size_norm=LogNorm(), palette=PALETA, edgecolor="black", alpha=0.75)
+    ax.set_xscale("log"); ax.set_yscale("log")
+    _annotate(ax, df, "Total_Formulas", "TempoMs")
+    ax.set_xlabel("Total de fórmulas (log)"); ax.set_ylabel("Tempo (ms, log; piso ~5 ms = inicialização)")
+    ax.legend(loc="center left", bbox_to_anchor=(1.01, 0.5), title="Resultado / nós totais")
+    plt.title(f"Performance: {family.upper()}"); plt.tight_layout()
+    plt.savefig(os.path.join(out_dir, "performance_formulas_tempo.png")); plt.close()
+
+def plot_metrics(df, out_dir, family):
+    # um painel por métrica (escalas distintas), barras por instância
+    metrics = [("TempoMs", "Tempo (ms)", True), ("Nos_Totais", "Nós totais", True),
+               ("RAM_Pico_MB", "RAM de pico (MB)", True), ("Altura_Maxima", "Altura máxima da árvore", False)]
+    fig, axes = plt.subplots(len(metrics), 1, figsize=(max(10, 0.8 * len(df)), 3 * len(metrics)), sharex=True)
+    cores = df["Resultado"].map(PALETA)
+    for ax, (col, label, log) in zip(axes, metrics):
+        ax.bar(df["Instancia"], df[col], color=cores, edgecolor="black")
+        if log: ax.set_yscale("log")
+        ax.set_ylabel(label)
+    axes[-1].set_xticks(range(len(df))); axes[-1].set_xticklabels(df["Instancia"], rotation=45, ha="right")
+    axes[0].set_title(f"Métricas por instância: {family.upper()} (verde = consistente, vermelho = inconsistente)")
+    plt.tight_layout()
+    plt.savefig(os.path.join(out_dir, "comparativo_metricas.png")); plt.close()
+
+def plot_3d(df, out_dir, family):
+    fig = plt.figure(figsize=(12, 8)); ax = fig.add_subplot(111, projection="3d")
+    x, y, z = np.log10(df["Total_Formulas"]), np.log10(df["Nos_Totais"]), np.log10(df["TempoMs"])
+    # tamanho proporcional ao log dos nós (evita que um valor extremo achate os demais)
+    ax.scatter(x, y, z, c=df["Resultado"].map(PALETA), s=40 + 60 * y, edgecolor="black", depthshade=False)
+    if len(df) <= 15:
+        for i in range(len(df)): ax.text(x.iloc[i], y.iloc[i], z.iloc[i], df["Instancia"].iloc[i], size=7)
+    ax.set_xlabel("Log10(Fórmulas)"); ax.set_ylabel("Log10(Nós totais)"); ax.set_zlabel("Log10(Tempo ms)")
+    plt.title(f"Dispersão 3D: {family.upper()}"); plt.tight_layout()
+    plt.savefig(os.path.join(out_dir, "analise_3d_complexidade.png")); plt.close()
+
 def plot_graphs(family, df):
     if not HAS_PLOT_LIBS: return
     out_dir = os.path.join(ASSETS_DIR, family)
     os.makedirs(out_dir, exist_ok=True)
-    df.columns = df.columns.str.strip()
+    df = _prepare(df)
     sns.set_theme(style="whitegrid")
-    paleta = {"CONSISTENTE": "#2ecc71", "INCONSISTENTE": "#e74c3c"}
-
-    # 1. 2D Performance Scatter
-    plt.figure(figsize=(11, 6))
-    ax = sns.scatterplot(data=df, x="Total_Formulas", y="TempoMs", hue="Resultado", size="Nos_Totais", sizes=(100, 600), palette=paleta, edgecolor="black", alpha=0.75)
-    ax.xaxis.set_major_formatter(ScalarFormatter()); ax.yaxis.set_major_formatter(ScalarFormatter())
-    plt.title(f"Performance: {family.upper()}"); plt.tight_layout()
-    plt.savefig(os.path.join(out_dir, "performance_formulas_tempo.png")); plt.close()
-
-    # 2. Comparativo Linhas
-    plt.figure(figsize=(12, 6))
-    ax1 = plt.gca(); ax2, ax3 = ax1.twinx(), ax1.twinx()
-    ax3.spines['right'].set_position(('outward', 60))
-    x = df['Instancia']
-    ax1.plot(x, df['TempoMs'], color='tab:blue', marker='o', label='Tempo')
-    ax2.plot(x, df['RAM_Pico_MB'], color='tab:red', marker='s', label='RAM')
-    ax3.plot(x, df['Bifurcacoes_PB'], color='tab:green', marker='^', label='PB')
-    ax1.set_xticks(range(len(x))); ax1.set_xticklabels(x, rotation=45, ha='right')
-    plt.title(f"Linhas: {family.upper()}"); plt.tight_layout()
-    plt.savefig(os.path.join(out_dir, "comparativo_linhas_metricas.png")); plt.close()
-
-    # 3. 3D com Labels
-    fig = plt.figure(figsize=(12, 8)); ax = fig.add_subplot(111, projection="3d")
-    x_d, y_d, z_d = np.log10(df["Total_Formulas"]+0.1), np.log10(df["Regras_PB"]+1), np.log10(df["TempoMs"]+0.1)
-    ax.scatter(x_d, y_d, z_d, c=df["Resultado"].map({"CONSISTENTE": 0, "INCONSISTENTE": 1}), cmap="RdYlGn_r", s=df["Nos_Totais"].clip(lower=20, upper=500)*2, edgecolor="black")
-    for i in range(len(df)): ax.text(x_d.iloc[i], y_d.iloc[i], z_d.iloc[i], df['Instancia'].iloc[i], size=8)
-    plt.title(f"3D: {family.upper()}"); plt.savefig(os.path.join(out_dir, "analise_3d_complexidade.png")); plt.close()
+    plot_performance(df, out_dir, family)
+    plot_metrics(df, out_dir, family)
+    plot_3d(df, out_dir, family)
 
 def main():
     families = sorted([d for d in os.listdir(BIB_DIR) if os.path.isdir(os.path.join(BIB_DIR, d))])

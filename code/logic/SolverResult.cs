@@ -15,14 +15,16 @@ namespace SolverCsharp.code.logic
         public double PeakMemoryMb { get; set; }
         public double TotalMemoryMb { get; set; }
         public int TotalFormulas { get; set; }
-        public int TotalBifurcations { get; set; }
-        public int LinearRules { get; set; }
-        public int EliminationRules { get; set; }
+        public long TotalBifurcations { get; set; }
+        public long LinearRules { get; set; }
+        public long EliminationRules { get; set; }
         public int MaxDepth { get; set; }
-        public int TotalNodes { get; set; }
-        public int ClosedBranches { get; set; }
-        public int OpenBranches { get; set; }
+        public long TotalNodes { get; set; }
+        public long ClosedBranches { get; set; }
+        public long OpenBranches { get; set; }
         public bool WasEarlyStopped { get; set; }
+        // Modo de pouca memória: sem árvore nem derivações; TotalFormulas conta as fórmulas criadas, sem deduplicação
+        public bool LowMemory { get; set; }
         public string Log { get; set; } = "";
         public List<TableauFormula> Derivations { get; set; } = new();
         public List<string> InputFormulas { get; set; } = new();
@@ -57,7 +59,9 @@ namespace SolverCsharp.code.logic
             sb.AppendLine($"               Pico de RAM: {PeakMemoryMb:F2} MB");
 
             sb.AppendLine($"[CPU]          Processadores: {Environment.ProcessorCount}");
-            sb.AppendLine($"               Tempo de CPU:  {Process.GetCurrentProcess().TotalProcessorTime.TotalSeconds:F2}s");
+            using (var process = Process.GetCurrentProcess()) {
+                sb.AppendLine($"               Tempo de CPU:  {process.TotalProcessorTime.TotalSeconds:F2}s");
+            }
 
             var gpu = GpuMonitor.GetMetrics();
             string gpuName = gpu.Success ? gpu.Name : "N/D";
@@ -76,12 +80,12 @@ namespace SolverCsharp.code.logic
             sb.AppendLine($"├─ Nós Totais:       {TotalNodes}");
             sb.AppendLine($"├─ Altura Máxima:    {MaxDepth}");
             sb.AppendLine($"├─ Bifurcações (PB): {TotalBifurcations}");
-            sb.AppendLine($"├─ Prof. Derivação:  {MaxDerivationDepth}");
+            sb.AppendLine($"├─ Prof. Derivação:  {(LowMemory ? "n/d" : MaxDerivationDepth.ToString())}");
             sb.AppendLine($"└─ Ramos:            {OpenBranches} abertos, {ClosedBranches} fechados");
             sb.AppendLine("----------------------------------------------------------------------");
             sb.AppendLine("REGRAS APLICADAS:");
             sb.AppendLine($"├─ Total de Fórmulas:    {TotalFormulas}");
-            int totalRegras = LinearRules + EliminationRules + TotalBifurcations;
+            long totalRegras = LinearRules + EliminationRules + TotalBifurcations;
             sb.AppendLine($"├─ Total de Regras:      {totalRegras}");
             sb.AppendLine($"├─ Regras Unárias (Lin): {LinearRules}");
             sb.AppendLine($"├─ Regras Binárias (Eli): {EliminationRules}");
@@ -95,6 +99,11 @@ namespace SolverCsharp.code.logic
             }
             sb.AppendLine("----------------------------------------------------------------------");
             sb.AppendLine("PASSOS DA PROVA (DERIVAÇÕES):");
+            if (LowMemory) {
+                sb.AppendLine("   (omitidos: execução em modo de pouca memória, sem árvore nem derivações)");
+                sb.AppendLine("======================================================================");
+                return sb.ToString();
+            }
 
             int limit = 50000;
             int shown = 0;

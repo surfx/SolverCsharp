@@ -18,5 +18,16 @@ P12 ˅ Q12
 P13 ˅ Q13
 P14 ˅ Q14
 P15 ˅ Q15
-¬P1
-¬Q1
+
+# Núcleo inconsistente (PHP 3 pombos, 2 casas)
+H1_1 ˅ H1_2
+H2_1 ˅ H2_2
+H3_1 ˅ H3_2
+
+# Restrições de colisão
+¬(H1_1 ˄ H2_1)
+¬(H1_1 ˄ H3_1)
+¬(H2_1 ˄ H3_1)
+¬(H1_2 ˄ H2_2)
+¬(H1_2 ˄ H3_2)
+¬(H2_2 ˄ H3_2)

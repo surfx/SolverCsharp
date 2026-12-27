@@ -15,15 +15,20 @@ namespace SolverCsharp.code.logic
     public class TableauSolver
     {
         private int _formulaCounter = 0;
-        private int _bifurcations = 0;
+        // Contadores em long: instâncias grandes (PHP 11/12) passam de int.MaxValue nós
+        private long _bifurcations = 0;
         private int _maxReachedDepth = 0;
-        private int _totalNodes = 0;
-        private int _linearApplied = 0;
-        private int _eliminationApplied = 0;
-        private const int CheckpointVersion = 3;
+        private long _totalNodes = 0;
+        private long _linearApplied = 0;
+        private long _eliminationApplied = 0;
+        private long _openBranches = 0;
+        private long _closedBranches = 0;
+        private bool _lowMemory = false;
+        private const int CheckpointVersion = 4;
 
         private Stopwatch _stopwatch = new();
         private Stopwatch _throttle = new();
+        private readonly object _progressLock = new();
         private ConcurrentDictionary<FormulaKey, TableauFormula> _formulaCache = new();
         private TaskCompletionSource<bool> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly SemaphoreSlim _signal = new(0);
@@ -52,9 +57,19 @@ namespace SolverCsharp.code.logic
                 p2 = parents.Count > 1 ? parents.Max() : 0;
             }
 
+            // Modo de pouca memória: sem deduplicação nem cache global; cada derivação é uma fórmula nova e some junto com o ramo
+            if (_lowMemory) return new TableauFormula(number ?? NextFormulaNumber(), assinada, rule, parents);
+
             return _formulaCache.GetOrAdd(new FormulaKey(assinada, rule, p1, p2), k => {
-                return new TableauFormula(number ?? Interlocked.Increment(ref _formulaCounter), assinada, rule, parents);
+                return new TableauFormula(number ?? NextFormulaNumber(), assinada, rule, parents);
             });
+        }
+
+        private int NextFormulaNumber()
+        {
+            int number = Interlocked.Increment(ref _formulaCounter);
+            if (number <= 0) throw new OverflowException("Numeração de fórmulas excedeu int.MaxValue.");
+            return number;
         }
 
         private class BranchJob
@@ -65,10 +80,39 @@ namespace SolverCsharp.code.logic
             // Todas as fórmulas assinadas do caminho (raiz até este ramo); permite achar a contradição e as premissas menores em O(1)
             public Dictionary<FormulaAssinada, TableauFormula> PathMap { get; set; } 
             public int Depth { get; set; }
+            // Marcado na expansão de PB; a poda zera os filhos do nó, então ele não serve para saber se o job gerou ramos
+            public bool Split { get; set; }
 
             public BranchJob(TableauNode node, List<TableauFormula> local, Queue<TableauFormula> agenda, Dictionary<FormulaAssinada, TableauFormula> pathMap, int depth)
             {
                 Node = node; LocalFormulas = local; Agenda = agenda; PathMap = pathMap; Depth = depth;
+            }
+        }
+
+        // Remove o job e contabiliza a folha na mesma seção crítica do snapshot do checkpoint (nunca contado duas vezes ao retomar)
+        private void FinishJob(BranchJob job)
+        {
+            bool leaf = !job.Split;
+            lock (_activeJobs) {
+                _activeJobs.TryRemove(job, out _);
+                if (!leaf) return;
+                if (job.Node.IsClosed) _closedBranches++; else _openBranches++;
+            }
+            if (_lowMemory) PruneLeaf(job.Node);
+        }
+
+        // Solta do pai a folha concluída e, em cascata, os pais que ficaram sem filhos vivos, para o GC liberar o ramo
+        private static void PruneLeaf(TableauNode leaf)
+        {
+            var cur = leaf;
+            while (cur.Parent != null) {
+                var parent = cur.Parent;
+                lock (parent) {
+                    if (parent.LeftChild == cur) parent.LeftChild = null;
+                    else if (parent.RightChild == cur) parent.RightChild = null;
+                    if (parent.LeftChild != null || parent.RightChild != null) return;
+                }
+                cur = parent;
             }
         }
 
@@ -79,12 +123,13 @@ namespace SolverCsharp.code.logic
             _signal.Release();
         }
 
-        public async Task<SolverResult> SolveAsync(List<FormulaAssinada> initialFormulas, bool stopOnSat = false, CancellationToken externalCt = default, string family = "N/D", string? checkpointPath = null)
+        public async Task<SolverResult> SolveAsync(List<FormulaAssinada> initialFormulas, bool stopOnSat = false, CancellationToken externalCt = default, string family = "N/D", string? checkpointPath = null, bool lowMemory = false)
         {
-            Logger.Info($"Solver: SolveAsync iniciado. Formulas={initialFormulas.Count}, StopOnSat={stopOnSat}");
-            
+            Logger.Info($"Solver: SolveAsync iniciado. Formulas={initialFormulas.Count}, StopOnSat={stopOnSat}, LowMemory={lowMemory}");
+
+            _lowMemory = lowMemory;
             _formulaCounter = 0; _bifurcations = 0; _maxReachedDepth = 0; _totalNodes = 1;
-            _linearApplied = 0; _eliminationApplied = 0;
+            _linearApplied = 0; _eliminationApplied = 0; _openBranches = 0; _closedBranches = 0;
             _formulaCache = new ConcurrentDictionary<FormulaKey, TableauFormula>();
             _activeJobs.Clear();
             _earlyStopped = false;
@@ -157,7 +202,7 @@ namespace SolverCsharp.code.logic
                             _signal.Release(workerCount);
                             break;
                         }
-                        _activeJobs.TryRemove(job, out _);
+                        FinishJob(job);
                         if (Interlocked.Decrement(ref pendingWork) == 0) {
                             _completion.TrySetResult(true);
                             _signal.Release(workerCount);
@@ -166,38 +211,50 @@ namespace SolverCsharp.code.logic
                 }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             }
 
+            bool pausado = false;
             try { await _completion.Task.WaitAsync(externalCt); } 
             catch (OperationCanceledException) { 
                 Logger.Info("Solver: Operação pausada/cancelada. Salvando estado final..."); 
-                if (checkpointPath != null) SaveCheckpoint(checkpointPath);
-                internalCts.Cancel(); 
+                pausado = true;
             } 
             catch (Exception ex) {
                 Logger.Error("Solver: Erro inesperado no loop principal", ex);
+                // Sem veredito confiável: trata como falha de worker
+                _workerFailure ??= ex;
             }
             
             internalCts.Cancel(); 
             await Task.WhenAll(workers.Append(checkpointTimer));
-            if (_workerFailure != null) throw new InvalidOperationException("Falha em worker do solver; veredito inválido.", _workerFailure);
             _stopwatch.Stop();
+            if (_workerFailure != null) throw new InvalidOperationException("Falha em worker do solver; veredito inválido.", _workerFailure);
 
-            int open = 0, closed = 0;
-            AnalyzeTree(root, ref open, ref closed);
+            // Com os workers parados o snapshot é consistente (contadores e jobs interrompidos permanecem em _activeJobs)
+            if (pausado && checkpointPath != null) SaveCheckpoint(checkpointPath);
+
+            long open = 0, closed = 0;
+            if (_lowMemory) {
+                open = Interlocked.Read(ref _openBranches);
+                closed = Interlocked.Read(ref _closedBranches);
+            } else {
+                AnalyzeTree(root, ref open, ref closed);
+            }
 
             if (_completion.Task.IsCompleted && !externalCt.IsCancellationRequested && checkpointPath != null && File.Exists(checkpointPath))
             {
                 File.Delete(checkpointPath);
             }
 
-            var derivations = _formulaCache.Values.OrderBy(x => x.Number).ToList();
+            var derivations = _lowMemory ? new List<TableauFormula>() : _formulaCache.Values.OrderBy(x => x.Number).ToList();
 
+            using var process = Process.GetCurrentProcess();
             var result = new SolverResult {
-                Root = root,
+                Root = _lowMemory ? null : root,
+                LowMemory = _lowMemory,
                 Family = family,
                 TimeSpentMs = _stopwatch.ElapsedMilliseconds,
-                PeakMemoryMb = Process.GetCurrentProcess().PeakWorkingSet64 / 1024.0 / 1024.0,
-                TotalMemoryMb = Process.GetCurrentProcess().WorkingSet64 / 1024.0 / 1024.0,
-                TotalFormulas = derivations.Count,
+                PeakMemoryMb = process.PeakWorkingSet64 / 1024.0 / 1024.0,
+                TotalMemoryMb = process.WorkingSet64 / 1024.0 / 1024.0,
+                TotalFormulas = _lowMemory ? _formulaCounter : derivations.Count,
                 TotalBifurcations = _bifurcations,
                 LinearRules = _linearApplied,
                 EliminationRules = _eliminationApplied,
@@ -224,18 +281,25 @@ namespace SolverCsharp.code.logic
                 using var fs = new FileStream(path + ".tmp", FileMode.Create);
                 using var bw = new BinaryWriter(fs);
 
+                // Pegar snapshot de todos os jobs ativos (pendentes + em processamento) e dos contadores
+                // Sob o mesmo lock da expansão de PB e do fim de job, para nunca ver o pai sem os filhos nem uma folha já contada
+                List<BranchJob> activeJobs;
+                long bifurcations, totalNodes, openBranches, closedBranches;
+                lock (_activeJobs) {
+                    activeJobs = _activeJobs.Keys.ToList();
+                    bifurcations = _bifurcations; totalNodes = _totalNodes;
+                    openBranches = _openBranches; closedBranches = _closedBranches;
+                }
+
                 bw.Write(CheckpointVersion);
                 bw.Write(_formulaCounter);
-                bw.Write(_bifurcations);
+                bw.Write(bifurcations);
                 bw.Write(_maxReachedDepth);
-                bw.Write(_totalNodes);
-                bw.Write(_linearApplied);
-                bw.Write(_eliminationApplied);
-
-                // Pegar snapshot de todos os jobs ativos (pendentes + em processamento)
-                // Sob o mesmo lock da expansão de PB, para nunca ver o pai sem os filhos (ou só um deles)
-                List<BranchJob> activeJobs;
-                lock (_activeJobs) activeJobs = _activeJobs.Keys.ToList();
+                bw.Write(totalNodes);
+                bw.Write(Interlocked.Read(ref _linearApplied));
+                bw.Write(Interlocked.Read(ref _eliminationApplied));
+                bw.Write(openBranches);
+                bw.Write(closedBranches);
                 bw.Write(activeJobs.Count);
                 
                 foreach (var job in activeJobs)
@@ -292,11 +356,13 @@ namespace SolverCsharp.code.logic
                 if (br.ReadInt32() != CheckpointVersion) throw new InvalidDataException("Versão de checkpoint incompatível");
 
                 _formulaCounter = br.ReadInt32();
-                _bifurcations = br.ReadInt32();
+                _bifurcations = br.ReadInt64();
                 _maxReachedDepth = br.ReadInt32();
-                _totalNodes = br.ReadInt32();
-                _linearApplied = br.ReadInt32();
-                _eliminationApplied = br.ReadInt32();
+                _totalNodes = br.ReadInt64();
+                _linearApplied = br.ReadInt64();
+                _eliminationApplied = br.ReadInt64();
+                _openBranches = br.ReadInt64();
+                _closedBranches = br.ReadInt64();
 
                 int jobCount = br.ReadInt32();
                 for (int i = 0; i < jobCount; i++)
@@ -343,7 +409,7 @@ namespace SolverCsharp.code.logic
                 stack.Clear();
                 root.Formulas.Clear(); root.LeftChild = null; root.RightChild = null;
                 _formulaCounter = 0; _bifurcations = 0; _maxReachedDepth = 0; _totalNodes = 1;
-                _linearApplied = 0; _eliminationApplied = 0;
+                _linearApplied = 0; _eliminationApplied = 0; _openBranches = 0; _closedBranches = 0;
                 _formulaCache = new ConcurrentDictionary<FormulaKey, TableauFormula>();
                 return false;
             }
@@ -427,18 +493,17 @@ namespace SolverCsharp.code.logic
                 }
 
                 var (target, source) = split.Value;
-                Interlocked.Increment(ref _bifurcations);
-                Interlocked.Add(ref _totalNodes, 2);
+
+                // Antes de qualquer contador: um job cancelado aqui é reprocessado ao retomar e não pode ser contado duas vezes
+                if (token.IsCancellationRequested) throw new OperationCanceledException(token);
 
                 if (_throttle.ElapsedMilliseconds > 300) {
-                    lock(_throttle) {
+                    lock (_progressLock) {
                         if (_throttle.ElapsedMilliseconds > 300) {
-                            _throttle.Restart(); OnProgress?.Invoke(_bifurcations);
+                            _throttle.Restart(); OnProgress?.Invoke((int)Math.Min(Interlocked.Read(ref _bifurcations), int.MaxValue));
                         }
                     }
                 }
-
-                if (token.IsCancellationRequested) throw new OperationCanceledException(token);
 
                 var leftNode = new TableauNode(job.Node) { RuleApplied = "PB" };
                 var rightNode = new TableauNode(job.Node) { RuleApplied = "PB" };
@@ -462,6 +527,9 @@ namespace SolverCsharp.code.logic
 
                 // Troca atômica em relação ao snapshot do checkpoint: os dois filhos entram e o pai sai de uma vez
                 lock (_activeJobs) {
+                    job.Split = true;
+                    _bifurcations++;
+                    _totalNodes += 2;
                     job.Node.LeftChild = leftNode;
                     job.Node.RightChild = rightNode;
                     _activeJobs.TryAdd(leftJob, 0);
@@ -506,7 +574,7 @@ namespace SolverCsharp.code.logic
             return tf;
         }
 
-        private void AnalyzeTree(TableauNode node, ref int open, ref int closed)
+        private void AnalyzeTree(TableauNode node, ref long open, ref long closed)
         {
             var s = new Stack<TableauNode>(); s.Push(node);
             while (s.Count > 0) {

@@ -18,10 +18,10 @@ biblioteca/complexo/17_tabuleiro_contradicao INCONSISTENTE
 biblioteca/estresse/pb_exp_10 INCONSISTENTE
 biblioteca/estresse/pb_exp_15 INCONSISTENTE
 biblioteca/estresse/pb_exp_20 INCONSISTENTE
-biblioteca/fibonacci/fib_05 CONSISTENTE
-biblioteca/fibonacci/fib_10 CONSISTENTE
-biblioteca/fibonacci/fib_15 CONSISTENTE
-biblioteca/fibonacci/fib_20 CONSISTENTE
+biblioteca/fibonacci/fib_05 INCONSISTENTE
+biblioteca/fibonacci/fib_10 INCONSISTENTE
+biblioteca/fibonacci/fib_15 INCONSISTENTE
+biblioteca/fibonacci/fib_20 INCONSISTENTE
 biblioteca/php/php_02_01 INCONSISTENTE
 biblioteca/php/php_03_02 INCONSISTENTE
 biblioteca/php/php_04_03 INCONSISTENTE
